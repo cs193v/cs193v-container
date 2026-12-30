@@ -571,8 +571,7 @@ none.
 
 `setup-git` (issue #49) configures git and then proves the student's fine-grained access token can
 do everything the course will ask of it. All four are settings on GitHub rather than code, and
-each one breaks *every* student at once if it is wrong. `run-tests.sh --release` records the
-organization and sandbox name `setup-git` is compiled with.
+each one breaks *every* student at once if it is wrong.
 
 1. **`cs193v-students` → Settings → Personal access tokens → "Do not require administrator
    approval".** Requiring approval is GitHub's **default**, and it applies to fine-grained tokens
@@ -614,14 +613,14 @@ organization and sandbox name `setup-git` is compiled with.
    structurally valid SUNetID that is nobody's, so this is what the `github` tier and the token
    ablations in `tests/MANUAL.md` write into instead of a real student's sandbox. Private, one
    commit, everybody's write access, same settings as the rest.
-4. **The organization's maximum token lifetime must be at least `CS193V_TOKEN_DAYS`**, the 120 days
-   in `files/setup-git`. GitHub's default is 366, and it blocks a token that exceeds the maximum.
+4. **The organization's maximum token lifetime must be at least `CS193V_TOKEN_DAYS`** in
+   `files/setup-git`. GitHub's default is 366, and it blocks a token that exceeds the maximum.
 
-   **Nothing here has to be moved each quarter.** Until #613 this was an end date, and a quarter that
-   started without moving it left students with 30-day tokens. The cost of a lifetime is that a token
-   can outlive the quarter, by about three months if it was made in week 8. Removing students from
-   the organization is what ends their access: GitHub says a token "will become inactive if the user
-   loses access to the resource".
+   **The lifetime does not have to be moved each quarter.** Until #613 this was an end date, and a
+   quarter that started without moving it left students with 30-day tokens. The cost of a lifetime is
+   that a token can outlive the quarter by months. Removing students from the organization is what
+   ends their access: GitHub says a token "will become inactive if the user loses access to the
+   resource".
 
 A sandbox accumulates closed issues, and that is expected rather than a fault: deleting an issue
 needs admin permission on the repository, which a student does not have on their own sandbox
@@ -667,9 +666,9 @@ by-hand steps to everybody, in a file wrapped at 94, and came to **53 rows**: a 
 followed the link reached `Your token:` with the link scrolled off the top. The fix was both
 halves — the by-hand steps moved behind a menu, and the file rewrapped — and the screens are now
 19, 21 and 22 rows. `20-messages.sh :: sgkeys:every-line-fits-an-80-column-terminal` holds the
-width, substituting `{{ORG}}` and `{{EXPIRY}}` from `setup-git`'s own defaults — and `{{ID}}`,
-`{{EMAIL}}` and `{{SANDBOX}}` at the widest an eight-character SUNetID makes them, since issue #92
-put a derived repository name in `err.clone`. It used to exempt the one line carrying the prefilled
+width, substituting `{{ORG}}` from `setup-git`'s own default, `{{EXPIRY}}` at the ten columns every
+date takes, and `{{ID}}`, `{{EMAIL}}` and `{{SANDBOX}}` at the widest an eight-character SUNetID
+makes them, since issue #92 put a derived repository name in `err.clone`. It used to exempt the one line carrying the prefilled
 link — 157 characters of GitHub's making — and issue #67 closed that by not printing GitHub's URL
 at all: `shortlink` serves a redirect and the line is now about 28
 characters. The lint substitutes the widest short URL that could appear rather than a real one,

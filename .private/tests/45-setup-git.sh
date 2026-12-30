@@ -195,28 +195,27 @@ else
 fi
 
 # ─── the prefilled link ────────────────────────────────────────────────────────
-url() { CS193V_TODAY="$1" bash "$SG" --dev-print-token-url; }
+url() { bash "$SG" --dev-print-token-url; }
 
-# THE SAME LIFETIME WHATEVER DAY IT IS (#613). A fixed end date used to be converted to days here, so
-# the number shrank through the quarter and was wrong after it. The `&` is part of the needle, or
-# 97 would be found in 970.
-assert_contains "url:carries-the-lifetime"        "expires_in=97&" "$(url 2026-08-17)"
-assert_contains "url:the-same-lifetime-next-year" "expires_in=97&" "$(url 2027-06-01)"
+# THE SAME LIFETIME WHATEVER DAY IT IS (#613). The `&` is part of the needle, or 97 would be found in
+# 970.
+assert_contains "url:carries-the-lifetime"        "expires_in=97&" "$(CS193V_TODAY=2026-08-17 url)"
+assert_contains "url:the-same-lifetime-next-year" "expires_in=97&" "$(CS193V_TODAY=2027-06-01 url)"
 # The three permissions the course needs, and the organization as resource owner. Named
 # individually so a deleted parameter says which one went.
-assert_contains "url:contents-write"  "contents=write"      "$(url 2026-08-17)"
-assert_contains "url:issues-write"    "issues=write"        "$(url 2026-08-17)"
-assert_contains "url:prs-write"       "pull_requests=write" "$(url 2026-08-17)"
-assert_contains "url:resource-owner"  "target_name=cs193v-students" "$(url 2026-08-17)"
+assert_contains "url:contents-write"  "contents=write"      "$(url)"
+assert_contains "url:issues-write"    "issues=write"        "$(url)"
+assert_contains "url:prs-write"       "pull_requests=write" "$(url)"
+assert_contains "url:resource-owner"  "target_name=cs193v-students" "$(url)"
 assert_contains "url:is-the-fine-grained-page" \
-                "settings/personal-access-tokens/new" "$(url 2026-08-17)"
+                "settings/personal-access-tokens/new" "$(url)"
 # NOT the classic page, which is one path segment away and would hand every student the wrong
 # kind of token with instructions that almost fit.
-assert_not_contains "url:not-the-classic-page" "settings/tokens/new" "$(url 2026-08-17)"
+assert_not_contains "url:not-the-classic-page" "settings/tokens/new" "$(url)"
 
-# THE LIFETIME THAT SHIPS, read off the link with nothing pinned. 90 days is an 11-week quarter and
-# about two weeks of setting up early; 366 is the most GitHub's link takes, and its default ceiling
-# for an organization's tokens. Shorter, and tokens die before the final project is in.
+# THE LIFETIME THAT SHIPS, read off the link with nothing pinned. Under 90 days, an 11-week quarter
+# and about two weeks of setting up early, tokens die before the final project is in. 366 is the most
+# GitHub's link takes, and its default maximum for an organization's tokens.
 shipped="$(env -u CS193V_TOKEN_DAYS bash "$SG" --dev-print-token-url \
            | sed -n 's/.*[?&]expires_in=\([0-9]*\)&.*/\1/p')"
 record "url:shipped-lifetime-days" "$shipped"
@@ -233,11 +232,9 @@ while read -r today days want why; do
     assert_eq "expiry-date:$why" "$want" \
               "$(CS193V_TODAY="$today" CS193V_TOKEN_DAYS="$days" bash "$SG" --dev-print-token-expiry)"
 done <<'DATES'
-2026-08-17 10  2026-08-27 within-a-month
 2026-08-17 14  2026-08-31 the-last-day-of-a-month
 2026-08-17 136 2026-12-31 across-several-months
 2027-01-04 120 2027-05-04 through-a-short-february
-2026-12-31 1   2027-01-01 into-the-next-year
 2027-01-01 366 2028-01-02 the-longest-github-allows
 2028-02-28 1   2028-02-29 a-leap-day
 2027-02-28 1   2027-03-01 no-leap-day

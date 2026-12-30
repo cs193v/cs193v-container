@@ -349,10 +349,9 @@ assert_eq "sgflow:no-step-is-gated-on-weak-needles-alone" "" \
 #
 # {{ORG}} IS SUBSTITUTED, from setup-git's own default rather than from a copy here, because
 # "cs193v-students" is eight columns longer than the placeholder it replaces and a line that fits in
-# the file can overflow on a student's screen. {{EXPIRY}} is worked out at runtime (#613) and is
-# always ten columns, a YYYY-MM-DD date. {{ID}}, {{EMAIL}} and {{SANDBOX}}
-# are substituted for the same reason and at their widest, an eight-character SUNetID being the
-# longest Stanford issues.
+# the file can overflow on a student's screen. {{ID}}, {{EMAIL}} and {{SANDBOX}} are substituted for
+# the same reason and at their widest, an eight-character SUNetID being the longest Stanford issues.
+# {{EXPIRY}} is worked out at runtime (#613) and is always ten columns, a YYYY-MM-DD date.
 #
 # {{URL}} IS SUBSTITUTED TOO, AND USED TO BE EXEMPT. The exemption was honest while it lasted --
 # the prefilled link was 157 characters of GitHub's making and could not be wrapped without
