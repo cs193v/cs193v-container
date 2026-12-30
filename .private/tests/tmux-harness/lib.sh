@@ -422,7 +422,7 @@ hx_until_ok() { # 'command' [timeout_seconds]
 }
 
 # The other half of hx_wait: something must go AWAY on its own. ONLY for things that expire by
-# themselves -- the SCROLLED BACK and COPIED notices, which are `display-message -d 3000`.
+# themselves -- the copy hints, which are `display-message -d 4000`.
 # Never for "nothing happened": an absence that was never a presence is not evidence, and the
 # checks that prove a forbidden key did nothing keep their fixed sleep for that reason.
 hx_gone() { # session regex [timeout_seconds]

@@ -152,8 +152,8 @@ hx_settle 1.5
 
 # A tmux config error does not abort the server -- it is reported in show-messages and shown
 # to the user, which ALSO puts the pane into a message-viewing mode. That is how a misplaced
-# `-N` flag silently unbound all three keys while making the "SCROLLED BACK" banner appear on
-# a session nobody had scrolled. Both halves are now regression-tested.
+# `-N` flag silently unbound all three keys and left a session nobody had scrolled in a mode.
+# Both halves are now regression-tested.
 msgs="$(it show-messages 2>/dev/null)"
 if grep -qiE 'unknown|invalid|error|ambiguous|bad ' <<< "$msgs"; then
   hx_fail "the config loads with zero error messages" \
@@ -326,7 +326,6 @@ hx_expect_contains "tab bar offers a clickable new-tab button" "$bar" "+ NEW TAB
 hx_expect_absent "the chrome advertises no keybindings" "$bar" "ALT+"
 hx_expect_absent "the chrome advertises no keybindings (CTRL)" "$bar" "CTRL+"
 hx_expect_absent "the chrome advertises no keybindings (SHIFT)" "$bar" "SHIFT+"
-hx_expect_absent "no SCROLLED BACK banner on a fresh session" "$bar" "SCROLLED BACK"
 hx_check_colors "$S" "+ NEW TAB chip" --grep "NEW TAB" --require-explicit
 
 # Row 3 is the pane border: the dividing line between the chrome and the student's own output.
@@ -605,19 +604,30 @@ hx_cmd "$S" 'for i in $(seq 1 400); do echo "LINE_$i"; done'
 hx_wait "$S" 'LINE_400' 15 || true
 hx_expect_contains "output reaches the bottom of the buffer" "$(hx_cap "$S")" "LINE_400"
 
-hx_wheel_up "$S" 15 40 12
+# SCROLLING BACK SAYS NOTHING (#605). It used to put a message over the title bar, from two
+# bindings: the root table's, which takes the first notch and enters the scrollback, and the
+# copy-mode table's, which takes every notch after it. One look at each, because tmux clears a
+# message on the next mouse event, so a look after many notches cannot see one the first put up.
+# The whole row is compared with the title read at startup, so a message of any wording or width
+# counts. The settles are DURATIONS: the claim is that nothing appeared.
+hx_wheel_up "$S" 15 40 1
 hx_until 'probe_mode' 1 6
-hx_wait "$S" 'SCROLLED BACK' 6 || true
+hx_settle 0.6
+hx_expect_eq "one notch of the wheel enters the scrollback" "$(probe_mode)" "1"
+hx_expect_eq "entering the scrollback puts no message over the title bar" \
+             "$(hx_cap "$S" | sed -n 1p)" "$title"
+
+hx_wheel_up "$S" 15 40 11
+hx_wait "$S" 'LINE_(2[0-9][0-9]|3[0-4][0-9])' 6 || true
+hx_settle 0.6
 scrolled="$(hx_cap "$S")"
 if grep -qE 'LINE_(2[0-9][0-9]|3[0-4][0-9])' <<< "$scrolled"; then
   hx_pass "mouse wheel scrolls back through history"
 else
   hx_fail "mouse wheel scrolls back through history" "row 2: $(printf '%s' "$scrolled" | sed -n '2p')"
 fi
-# Being scrolled back must be VISIBLE, but only briefly. It is announced by a self-expiring
-# `display-message -d 3000` on status line 0 (the decorative title row), not by a banner that sits
-# there for as long as the student stays scrolled back.
-hx_expect_contains "scrolling back announces itself" "$(hx_cap "$S" | sed -n 1p)" "SCROLLED BACK"
+hx_expect_eq "scrolling further back puts no message over the title bar" \
+             "$(sed -n 1p <<< "$scrolled")" "$title"
 
 # tmux draws a position indicator -- "[0/0]", i.e. [scroll_position/history_size] -- in the top
 # right of any pane in copy mode. It is informative for a tmux user and pure jargon for a beginner,
@@ -630,19 +640,6 @@ if [ -z "$indicator" ]; then
 else
   hx_fail "no [N/M] copy-mode position indicator is shown" "found: $indicator"
 fi
-hx_check_colors "$S" "scrolled-back message" --grep "SCROLLED BACK" --require-explicit
-hx_expect_absent "the notice does not squat on the tab bar" "$(hx_cap "$S" | sed -n 2p)" "SCROLLED BACK"
-
-# ...and it clears itself a few seconds after the last scroll, with no keypress from the student.
-# hx_gone, not a fixed sleep: the notice expiring IS the thing being waited for, so polling for
-# it is the assertion's own condition rather than a guess at how long `-d 3000` takes. A notice
-# that never expires still fails, at the ceiling, exactly as the 4.5 s sleep made it fail.
-hx_gone "$S" 'SCROLLED BACK' 8 || true
-hx_expect_absent "the notice disappears on its own (~3s)" "$(hx_cap "$S" | head -2)" "SCROLLED BACK"
-hx_expect_contains "the title bar returns once the notice expires" \
-                   "$(hx_cap "$S" | sed -n 1p)" "$TITLE"
-# Expiring the message must NOT have quietly scrolled us back to the bottom.
-hx_expect_eq "the pane is still scrolled back after the notice expires" "$(probe_mode)" "1"
 
 # The three allowed actions must still work while scrolled back, or the tab bar goes dead the
 # moment a student brushes the wheel.
@@ -805,6 +802,8 @@ hx_expect_contains "a drag in the scrollback explains SHIFT+drag instead" "$sb_m
 # gesture, so "copies NOTHING" and "does not move the view" hold of a click that never happened.
 sb_drag_gone=0
 msg_expires "the scrollback drag's hint expires on its own" 'hold SHIFT' "$sb_msg" && sb_drag_gone=1
+# Expiring the message must NOT have quietly scrolled us back to the bottom.
+hx_expect_eq "the pane is still scrolled back after the hint expires" "$(cmode)" "1"
 
 cback; cr="$(crow SELECT_ME)"; cstart="$(cpos)"
 hx_multiclick "$S" "$cr" 16 2
@@ -869,11 +868,14 @@ hx_until_ok "hx_cap $S | head -2 | grep -E 'hold SHIFT|COPIED'" 8
 hint_msg="$(hx_cap "$S" | head -2)"
 hx_expect_contains "a drag at a live prompt explains SHIFT+drag" "$hint_msg" "hold SHIFT"
 hx_expect_absent "no gesture claims to have copied anything any more" "$(hx_cap "$S" | head -2)" "COPIED"
-# The hint is chrome, so it answers to the same two rules as the rest of it: legible on either host
-# theme, and self-expiring rather than a banner that sits there.
+# The hint is chrome, so it answers to the same rules as the rest of it: legible on either host
+# theme, over the decorative title row and never the tab bar, and self-expiring rather than a
+# banner that sits there -- after which the title is back.
 hx_check_colors "$S" "SHIFT+drag hint" --grep "hold SHIFT" --require-explicit
+hx_expect_absent "the hint does not squat on the tab bar" "$(sed -n 2p <<< "$hint_msg")" "hold SHIFT"
 hint_gone=1
 msg_expires "the hint expires on its own" 'hold SHIFT|COPIED' "$hint_msg" || hint_gone=0
+hx_expect_eq "the title bar returns once the hint expires" "$(hx_cap "$S" | sed -n 1p)" "$title"
 
 # THE SHIFTED DRAG AT A LIVE PROMPT ANSWERS, WHERE IT USED TO BE SILENT. This is #123 as the
 # student reported it: the hint above says "hold SHIFT", and on a terminal that forwards Shift
@@ -1128,13 +1130,12 @@ hx_expect_eq "...and it is NOT detected through the mouse term" \
 # has no mouse bytes it is allowed to send, because the app never asked for any. So "nano does
 # not scroll back in tmux" is true because NOTHING happens, not because nano scrolls.
 #
-# The third check below is therefore a liveness check, not a delivery check, and it is here to
-# stop the two above passing for the wrong reason: a pane whose fixture had died would also be
-# out of a mode and also show no banner.
+# The second check below is therefore a liveness check, not a delivery check, and it is here to
+# stop the first passing for the wrong reason: a pane whose fixture had died would also be out of
+# a mode.
 hx_wheel_up "$S" "$((HX_H / 2))" "$((HX_W / 2))" 3
 hx_settle 0.8
 hx_expect_eq "the wheel does not put a full-screen app's pane into copy mode" "$(cmode)" "0"
-hx_expect_absent "and does NOT announce SCROLLED BACK over it" "$(hx_cap "$S" | head -2)" "SCROLLED BACK"
 hx_expect_eq "...measured against a full-screen app that is still running" "$(ccmd)" "cat"
 hx_hex "$S" "03"
 cshell "the full-screen app"
@@ -1271,7 +1272,7 @@ hx_note "mashing ${#FORBIDDEN_KEYS[@]} key combinations a beginner might hit by 
 # output. Ctrl+Z suspending a foreground job is ordinary UNIX shell behavior that happens
 # with or without a multiplexer; flagging it would be a false positive.
 hx_test_forbidden_keys "$S" probe_struct \
-  'Kill|Respawn|New Window|Horizontal|Vertical|Swap|Rename|\(detached\)|choose|--INSERT--|SCROLLED BACK'
+  'Kill|Respawn|New Window|Horizontal|Vertical|Swap|Rename|\(detached\)|choose|--INSERT--'
 if [ "$(probe_wincount)" -ge 2 ]; then
   hx_pass "tabs survived the key battery ($(probe_wincount) still open)"
 else

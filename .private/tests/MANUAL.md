@@ -1864,7 +1864,6 @@ measures the wrong thing. That confound cost two false readings while #77 was be
 | | Expect |
 |---|---|
 | the wheel, over Claude Code | **Claude Code's** conversation scrolls |
-| the amber "SCROLLED BACK" banner | never appears while Claude Code is in front |
 | Claude Code's own drawing | fills the pane, not a third of it |
 | **hovering a "ran N shell commands" line** | the expand affordance appears (#307) |
 | **clicking that line** | it expands (#307) |
@@ -1909,16 +1908,16 @@ the string. Before #307 this path was unreachable, because a drag inside Claude 
 discarded entirely — so confirm it per terminal and treat Terminal.app's answer as known.
 
 Then the same wheel test with `codex`. **Since 0.157 the expectation is the same as Claude
-Code's**: Codex's default TUI is fullscreen, so the wheel scrolls Codex's own transcript, no
-SCROLLED BACK banner appears, and Codex uses the whole pane. Until 0.148 it was the opposite —
-inline, tmux scrolled — and this section said so. Also try, and record per terminal:
+Code's**: Codex's default TUI is fullscreen, so the wheel scrolls Codex's own transcript, and
+Codex uses the whole pane. Until 0.148 it was the opposite — inline, tmux scrolled — and this
+section said so. Also try, and record per terminal:
 - dragging inside Codex, and Codex's own copy (`/copy`). From source, Codex copies the way Claude
   Code does — `tmux load-buffer -w`, forwarded as OSC 52 — so expect the same per-terminal answer
   as the `ctrl+c` row above, Terminal.app included (#318);
 - `FN`/`SHIFT`+drag, which selects only what is on screen, since the alternate screen has no
   scrollback behind it;
 - `/tui` → Scrollback, then restart `codex`: it should print into the tab again, and the wheel
-  should scroll tmux with the banner, as at 0.148;
+  should scroll tmux, as at 0.148;
 - F8 (voice) with no audio device in the container: record what Codex says.
 
 **Known, filed separately as #83:** `CTRL+T` is bound to "new tab", so Codex's own *"ctrl + t to
