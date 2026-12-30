@@ -614,7 +614,9 @@ each one breaks *every* student at once if it is wrong.
    ablations in `tests/MANUAL.md` write into instead of a real student's sandbox. Private, one
    commit, everybody's write access, same settings as the rest.
 4. **The organization's maximum token lifetime must be at least `CS193V_TOKEN_DAYS`** in
-   `files/setup-git`. GitHub's default is 366, and it blocks a token that exceeds the maximum.
+   `files/setup-git`. It is 110 days (seen 2026-12-30; GitHub's own default is 366). A link that asks
+   for more gets a warning on GitHub's page and a 30-day token, so lowering the maximum means lowering
+   the lifetime first, and `45-setup-git.sh` holds the lifetime to 110.
 
    **The lifetime does not have to be moved each quarter.** Until #613 this was an end date, and a
    quarter that started without moving it left students with 30-day tokens. The cost of a lifetime is
