@@ -2475,7 +2475,7 @@ cat > "$ws_tmp/good.sh" <<'WSGOOD'
 wait_until 15 sh -c "[ \"\$(podman inspect $NAME --format '{{.State.Status}}' 2>/dev/null)\" = running ]"
 hx_until_ok "hx_cap $S | grep -qF '[<0;20;$((click_row - 3))m'" 6
 hx_test_forbidden_keys "$S" probe_struct \
-  'Kill|Respawn|New Window|Horizontal|Vertical|Swap|Rename|\(detached\)|choose|--INSERT--|SCROLLED BACK'
+  'Kill|Respawn|New Window|Horizontal|Vertical|Swap|Rename|\(detached\)|choose|--INSERT--'
 wait_until 15 has_reason "$PV" || true
 wait_until 15 has_reason "$(dyn_free_port)" || true
 wait_until 15 sh -c 'test -n "$(cat "$1")"' sh "$f"
@@ -3698,6 +3698,13 @@ assert_contains "tmux:copy-hint-names-shift" 'set -g @copy-hint "TO COPY: hold S
 assert_contains "tmux:has-a-shift-correction" 'set -g @select-correction' "$tmux_conf"
 assert_not_contains "tmux:the-correction-does-not-repeat-shift-drag" \
                     'set -g @select-correction "TO COPY: hold SHIFT' "$tmux_conf"
+# THOSE TWO ARE THE ONLY MESSAGES (#605). Three gestures, plain and shifted, in two tables is
+# twelve. Scrolling back used to show a message of its own, and that is what this keeps out. The
+# tmux harness looks at the title bar for it; this is the millisecond check.
+assert_eq "tmux:twelve-message-bindings" "12" \
+    "$(grep -o 'display-message' <<< "$conf_code" | grep -c . || true)"
+assert_eq "tmux:every-message-is-about-copying" "12" \
+    "$(grep -oE 'display-message -d 4000 "#\{@(copy-hint|select-correction)\}"' <<< "$conf_code" | grep -c . || true)"
 # THE SHIFTED GESTURES ARE BOUND, in both tables. Their absence is #123 as reported: the student
 # holds SHIFT, the terminal forwards it, tmux finds no binding and drops it, and nothing at all
 # happens -- not even the hint, because the shifted release is a different key.
