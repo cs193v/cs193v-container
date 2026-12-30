@@ -8,8 +8,9 @@ cs193v — the CS193V course container
   cs193v --reset-tunnel      resets the SSH tunnel; only run if course staff says to
   cs193v --rebuild           rebuild the course container. Your project files and
                              logins are kept
-  cs193v --rebuild --logout  the same, and also log out of claude, codex, gh and vercel,
-                             and forget the name and SUNetID you gave setup-git.
+  cs193v --rebuild --logout  the same, and also log out of claude, codex, gh, vercel
+                             and cf, and forget the name and SUNetID you gave
+                             setup-git.
 
 Your files live in the projects folder next to this script, and appear inside the
 container at ~/projects. Everything else in the container is temporary.

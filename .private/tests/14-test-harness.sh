@@ -3459,12 +3459,12 @@ assert_not_contains "ebg:a-failed-build-runs-no-suite"   "EBG-RAN"         "$out
 out="$(ebg_run --everything-but-github --serial -k 01-cheap)"
 assert_contains "ebg:a-cheap-only-run-still-runs"        "EBG-RAN 01-cheap" "$out"
 assert_eq       "ebg:a-cheap-only-run-does-not-build"    "" "$(run_checker cat "$EBG_LOG")"
-# AND IT STILL SAYS WHAT IT IS, off the same run. It deletes the claude/codex/gh/vercel/git
+# AND IT STILL SAYS WHAT IT IS, off the same run. It deletes the claude/codex/gh/vercel/cf/git
 # volumes and runs three multi-GB builds. There is no prompt, because "one command and
 # everything goes" is the request -- so this announcement is the only thing standing between
 # the flag and somebody discovering it from a logged-out gh.
 assert_contains "ebg:announces-that-it-logs-you-out"   "CS193V_DESTRUCTIVE" "$out"
-assert_match    "ebg:announces-the-volumes-it-deletes" 'claude/codex/gh/vercel/git' "$out"
+assert_match    "ebg:announces-the-volumes-it-deletes" 'claude/codex/gh/vercel/cf/git' "$out"
 
 # ─── it composes the way every other tier flag does ───────────────────────────
 # AND COMPOSING NOW MEANS ADDING (#256). This block used to assert the opposite -- "tier flags are
@@ -4047,7 +4047,7 @@ assert_eq "imgfilt:a-longer-instance-is-not-a-prefix-match" "dropped" \
 
 # ─── the same question for volumes, which cannot be labelled ───────────────────
 # The launcher creates them implicitly with `-v name:path`, so there is no flag of ours to hang a
-# label on -- 80-launcher-live.sh:959 records the same constraint. The seven names are known, so
+# label on -- 80-launcher-live.sh:959 records the same constraint. The names are known, so
 # a name is placed by the instance sitting between the family prefix and one of them.
 VOLS_IN='cs193v-claude
 cs193v-claude-json
@@ -4057,6 +4057,7 @@ cs193v-dev3-claude-json
 cs193v-dev3-playwright
 cs193v-other-claude
 cs193v-other-claude-json
+cs193v-other-cloudflare
 cs193v-newperson-git
 cs193v-htiek-claude
 cs193v-htiek-dev3-claude
@@ -4084,7 +4085,7 @@ assert_eq "volfilt:a-brand-new-colleagues-volume-is-dropped" "dropped" "$(kept "
 assert_eq "volfilt:the-shared-bare-family-IS-kept"      "kept" "$(kept "$vol3" 'cs193v-claude')"
 assert_eq "volfilt:a-bare-two-word-volume-IS-kept"      "kept" "$(kept "$vol3" 'cs193v-claude-json')"
 assert_eq "volfilt:our-own-volume-IS-kept"              "kept" "$(kept "$vol3" 'cs193v-dev3-claude')"
-# In the family but not one of the seven, so there is no instance to read out of it and nothing
+# In the family but not one of the known names, so there is no instance to read out of it and nothing
 # to attribute it to a colleague. A leak is exactly what that would be.
 assert_eq "volfilt:an-unexpected-family-volume-IS-kept" "kept" "$(kept "$vol3" 'cs193v-weird')"
 assert_eq "volfilt:a-volume-outside-the-family-IS-kept" "kept" "$(kept "$vol3" 'some-unrelated-project-cache')"

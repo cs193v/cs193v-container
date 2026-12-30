@@ -54,11 +54,11 @@ case "$-" in *i*) ;; *) return 0 ;; esac
 #               `python3` no matter what it is called. For this group the second word is beside
 #               the point: what the hook recovers is the FIRST one.
 #
-# FORK: `claude`, `codex`, `gh` and `vercel` added -- the four course tools, none of which the
+# FORK: `claude`, `codex`, `gh`, `vercel` and `cf` added -- the course tools, none of which the
 # prototype's machine had installed the way this image installs them -- plus `setup-git`, which
 # this image writes itself.
 #
-# WHICH OF THOSE FIVE ARE LOAD-BEARING, measured in this image rather than reasoned about:
+# WHICH OF THOSE ARE LOAD-BEARING, measured in this image rather than reasoned about:
 #
 # `setup-git` is the SCRIPTS case, and the one a student SITS AND WATCHES (#88). It is a bash
 # script, so its tab read `bash` for the whole of a walkthrough that asks five questions, runs six
@@ -75,7 +75,8 @@ case "$-" in *i*) ;; *) return 0 ;; esac
 # `codex` and `vercel` are the same case one interpreter along, and still measure `node`:
 # `npm install -g @openai/codex` installs a three-file wrapper whose bin is a
 # `#!/usr/bin/env node` script (the native binary it spawns is a CHILD process, so it never
-# reaches the pane's foreground), and `vercel`'s bin is `dist/vc.js` with the same shebang.
+# reaches the pane's foreground), and `vercel`'s bin is `dist/vc.js` with the same shebang. So is
+# `cf`'s, which npm also installs as `cloudflare` (#609).
 # The alternative fix for those, an `automatic-rename-format` conditional mapping `node` to
 # `claude`, was rejected: it would also relabel a student's own `node server.js`, which is a
 # thing this course expects them to run. `codex` earns its place as a multi-tool too -- `codex
@@ -93,7 +94,7 @@ case "$-" in *i*) ;; *) return 0 ;; esac
 _CS193V_SHOW_ARG="sudo doas env time nice ionice nohup stdbuf xargs setsid
                   git python python3 pip pip3 npm npx node yarn pnpm deno
                   make cargo go docker podman apt apt-get gem bundle poetry uv pytest
-                  claude codex gh vercel setup-git"
+                  claude codex gh vercel cf cloudflare setup-git"
 
 # A CAVEAT ABOUT `time`, which is worth knowing before you extend this list: `time` is a bash
 # KEYWORD, not a command, and bash reports only the *inner* command to the DEBUG trap. Typing

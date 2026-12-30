@@ -285,18 +285,13 @@ assert_eq "tunnel:key-mounts-are-read-only" "" "$writable"
 # them says which directory was mounted.
 hp_src="$(I '{{range .Mounts}}{{if eq .Destination "/home/student/projects"}}{{.Source}}{{end}}{{end}}')"
 assert_eq "mount:workspace-bind-points-at-projects" "$REPO/projects" "$hp_src"
-# Base names, matching the launcher's remove_volumes: the instance suffix lives in $NAME, so
-# these read cs193v-claude for a student and cs193v-<instance>-claude for a developer. The
-# assertion NAME stays instance-free so results files compare across instances.
-for v in claude claude-json codex gh vercel playwright git; do
-    assert_contains "mount:volume-cs193v-$v" "$NAME-$v" "$mounts"
-done
-nvol="$(podman inspect "$NAME" --format '{{json .Mounts}}' \
-        | python3 -c 'import json,sys; print(sum(1 for m in json.load(sys.stdin) if m["Type"]=="volume"))')"
-assert_eq "mount:exactly-seven-volumes" "7" "$nvol"
+# The course's volumes and no others, by full name: a developer's carry their instance.
+assert_eq "mount:volumes-are-exactly-the-expected" "$(course_volumes)" \
+          "$(printf '%s' "$mounts" | python3 -c 'import json, sys
+print("\n".join(sorted(m["Name"] for m in json.load(sys.stdin) if m["Type"] == "volume")))')"
 
 # EXACTLY THESE THREE BINDS AND NO OTHERS. This is the closed-set half of the mount check, and
-# until the #155 audit it was the missing half: the volume COUNT above is closed, but the binds
+# until the #155 audit it was the missing half: the volume check above is closed, but the binds
 # were only ever checked positively -- workspace present, key mounts read-only -- so a FOURTH
 # bind naming any host path satisfied every assertion in this block.
 #

@@ -77,7 +77,8 @@
     "of every OTHER tool's credential store. So ~/.claude is denied only at the credential",
     "FILE -- that directory also holds settings.json, plans/ and session transcripts Claude",
     "may legitimately need when a student asks why their own configuration behaves a certain",
-    "way -- while ~/.config/gh, the Vercel directory and ~/.codex are denied WHOLESALE.",
+    "way -- while ~/.config/gh, ~/.config/cloudflare, the Vercel directory and ~/.codex are",
+    "denied WHOLESALE.",
     "",
     "Codex earns the wholesale side twice over. Its credential location is something OpenAI",
     "moves (`cli_auth_credentials_store` already exists), so a rule naming auth.json would go",
@@ -109,7 +110,9 @@
       "Read(//home/student/.config/gh/**)",
       "Edit(//home/student/.config/gh/**)",
       "Read(//home/student/.local/share/com.vercel.cli/**)",
-      "Edit(//home/student/.local/share/com.vercel.cli/**)"
+      "Edit(//home/student/.local/share/com.vercel.cli/**)",
+      "Read(//home/student/.config/cloudflare/**)",
+      "Edit(//home/student/.config/cloudflare/**)"
     ]
   }
 }

@@ -155,7 +155,7 @@ LC_ALL=C comm -3 \
 grep -qxF 'projects/*' .gitignore && echo gitignore-ok
 #   -F, not bare -x: `projects/*` as a BRE is "project"+"s"+zero-or-more-"/", so it matched
 #   "projects", "projects/", "projects//" — never the literal line. The check never fired.
-# Containerfile layer order: node < gh < vercel < codex < claude-code, most volatile LAST.
+# Containerfile layer order: node < gh < vercel < cf < codex < claude-code, most volatile LAST.
 # Codex sits before Claude Code on cost, not taste: they are the two biggest layers in the file
 # (measured with `podman history`: codex 312 MB, Claude Code 298 MB at codex 0.148 on x86_64;
 # codex 385 MB, Claude Code 286 MB at codex 0.163 and Claude Code 2.1.303 on arm64), and the order
@@ -193,9 +193,10 @@ podman image inspect "$IMAGE" --format '{{json .Config.Env}}' | jq -r '.[]' | so
 ```sh
 ck  uid-gid        "1000 1000 student"   R 'echo $(id -u) $(id -g) $(id -un)'
 rec passwd-student                       R 'getent passwd student'
-ck  vol-owners     "student student student student student student" \
+ck  vol-owners     "student student student student student student student" \
     R 'stat -c %U /home/student/.claude /home/student/.claude-json /home/student/.codex \
                   /home/student/.config/gh /home/student/.local/share/com.vercel.cli \
+                  /home/student/.config/cloudflare \
                   /home/student/.cache/ms-playwright | tr "\n" " " | sed "s/ $//"'
 ckfail no-gitconfig                      R 'test -e /etc/gitconfig'      # vanilla git, by decision
 ckx  sudo-works                          R 'sudo -n true'
@@ -220,12 +221,12 @@ ck  no-extra-tools none                  R 'for t in rg fzf delta bat fd chromiu
 # against that output was being compared to the empty string and passed for the wrong
 # reason. Check the exit status first, then record. Issue #13.
 ckx  npm-ls-g-succeeds                   R 'npm ls -g --depth=0 >/dev/null'
-rec  npm-globals                         R 'npm ls -g --depth=0'         # vercel + codex + claude-code + playwright, in the STUDENT's prefix
+rec  npm-globals                         R 'npm ls -g --depth=0'         # vercel + cf + codex + claude-code + playwright, in the STUDENT's prefix
 #   ^ puppeteer is deliberately NOT checked for here. The assertion that did was removed by
 #     decision, so nothing enforces its absence any more — the rejection rests on the
 #     argument in README's "Deliberately not here" alone.
 ck  playwright-browser-runs ok            R 'playwright screenshot -b chromium about:blank /tmp/p.png >/dev/null 2>&1 && echo ok'
-rec  versions                            R 'node -v; npm -v; python3 -V; gh --version|head -1; vercel --version; claude --version; codex --version'
+rec  versions                            R 'node -v; npm -v; python3 -V; gh --version|head -1; vercel --version; cf --version; claude --version; codex --version'
 #   Python is a floor, not a library set (issue #44): no library is preinstalled, so what is
 #   checked is that a student can install any of them with no sudo and no flag.
 ck   pip-needs-no-flags   ok             R 'pip3 install --no-index tabulate 2>&1 | grep -q externally-managed && echo BLOCKED || echo ok'
@@ -276,7 +277,7 @@ ss -ltn | awk '{print $4}' | grep -E ':(300[0-9]|517[3-9])$' | grep -v '^127\.0\
 # The two read-only key mounts must be present, or sshd has no host key and no authorized_keys
 I '{{json .Mounts}}' | grep -c 'authorized_keys'                     # expect 1, and RO
 ck  tunnel-up      "up"    sh -c '"$DIR/cs193v" doctor | sed -n "s/^  tunnel  *\(up\).*/\1/p"'
-rec mounts                 I '{{json .Mounts}}'                  # 6 volumes + 1 bind at <DIR>/projects
+rec mounts                 I '{{json .Mounts}}'                  # container.args' volumes + 1 bind at <DIR>/projects
 ckx config-hash-label      sh -c 'podman inspect cs193v --format "{{index .Config.Labels \"cs193v.confighash\"}}" | grep -q .'
 rec container-env          I '{{json .Config.Env}}'              # TERM, COLORTERM; NO port list
 rec pid1                   I '{{json .Config.Entrypoint}} {{json .Config.Cmd}}'
@@ -1361,12 +1362,13 @@ rather than printed (#85). *Expect* the popup immediately, its link a beat later
 `podman exec <container> pgrep -af '[s]hortlink'` confirms the stub ran. `tests/MANUAL.md` §8.1 is
 the fuller account.
 
-**8.2 — `gh`, `vercel` and `codex` login.** `gh auth login`, then `vercel login`, then
-`codex login`. Codex's callback on `127.0.0.1:1455` (it was `localhost:1455` before 0.158, and
-falls back to 1457 if 1455 is taken) needs nothing arranged for it, so try its browser flow before
-reaching for `--device-auth`. If the redirect flow completes, say so — that is
-the measurement #82 asks for, and the same question is open for the other two.
-*Expect:* all three complete with a printed URL or emailed code. During `gh auth login`, answer
+**8.2 — `gh`, `vercel`, `cf` and `codex` login.** `gh auth login`, then `vercel login`, then `cf
+auth login` (a device code: it needs no callback), then `codex login`. Codex's callback on
+`127.0.0.1:1455` (it was `localhost:1455` before 0.158, and falls back to 1457 if 1455 is taken)
+needs nothing arranged for it, so try its browser flow before reaching for `--device-auth`. If the
+redirect flow completes, say so — that is the measurement #82 asks for, and the same question is
+open for `gh` and `vercel`.
+*Expect:* all four complete with a printed URL or emailed code. During `gh auth login`, answer
 **yes** to "Authenticate Git with your GitHub credentials?" and then confirm `git push` works from
 a test repo.
 

@@ -71,17 +71,15 @@ assert_eq "home-is-student" "/home/student" "$(R 'echo $HOME')"
 # The load-bearing one. podman auto-chowns an EMPTY named volume to the container user on
 # first mount, then re-chowns it to match the image's directory at the mount target if that
 # directory exists — so a root-owned target yields a root-owned volume AND permanently
-# disables further auto-chown. Getting these five right in the image is what lets the
+# disables further auto-chown. Getting these right in the image is what lets the
 # entrypoint run with no root phase and no `sudo chown -R`.
-assert_eq "vol-targets-are-student-owned" "student student student student student student" \
-    "$(R 'stat -c %U /home/student/.claude /home/student/.claude-json /home/student/.codex \
-                     /home/student/.config/gh /home/student/.config/git \
-                     /home/student/.local/share/com.vercel.cli \
-          | tr "\n" " " | sed "s/ $//"')"
-# And they must exist before any volume is mounted, or podman creates them root-owned.
-for d in .claude .claude-json .codex .config/gh .config/git .local/share/com.vercel.cli .local/bin; do
-    assert_ok "vol-target-exists:$d" sh -c "$VT_RUN --rm --entrypoint sh '$TEST_IMAGE' -c 'test -d /home/student/$d'"
-done
+# And they must exist before any volume is mounted, or podman creates them root-owned: stat fails on
+# one that does not. The targets are read from container.args, so a volume added there and not made
+# in the image fails here.
+vol_dirs="$("$REPO/cs193v" --dev-args | sed -n 's|^cs193v[^:]*:\(/.*\)|\1|p' | do_tr '\n' ' ')"
+# shellcheck disable=SC2086  # one word per directory, on purpose
+assert_eq "vol-targets-are-student-owned" "$(printf 'student %s\n' $vol_dirs)" \
+          "$(R "stat -c '%U %n' $vol_dirs")"
 assert_eq "projects-mount-is-student-owned" "student" "$(R 'stat -c %U /home/student/projects')"
 
 # ─── tooling that must be present ──────────────────────────────────────────────
@@ -92,10 +90,10 @@ assert_eq "projects-mount-is-student-owned" "student" "$(R 'stat -c %U /home/stu
 # (issue #357): setup-git hashes the token to record its verdict, and without it every student's
 # second run would say their token had never been checked. The shim tier cannot see this; it hands
 # setup-git the host's tool under that name.
-for cmd in node npm python3 git gh vercel claude codex nano less sudo tldr curl unzip ssh scp telnet host stty sha256sum shortlink cs193v-linkbox cs193v-platform-messages setsid; do
+for cmd in node npm python3 git gh vercel cf claude codex nano less sudo tldr curl unzip ssh scp telnet host stty sha256sum shortlink cs193v-linkbox cs193v-platform-messages setsid; do
     assert_ok "have:$cmd" sh -c "$VT_RUN --rm --entrypoint sh '$TEST_IMAGE' -c 'command -v $cmd'"
 done
-record "versions" "$(R 'node -v; npm -v; python3 -V; gh --version | head -1; vercel --version; claude --version; codex --version' | do_tr '\n' ' ')"
+record "versions" "$(R 'node -v; npm -v; python3 -V; gh --version | head -1; vercel --version; cf --version; claude --version; codex --version' | do_tr '\n' ' ')"
 
 # ─── ssh, scp and telnet really work  (issue #2) ───────────────────────────────
 # Not just "the binary is on PATH". The course reason for each of these is a round trip:
@@ -379,6 +377,75 @@ assert_match "helper:open-url-shortens-when-a-port-is-forwarded" \
 assert_not_contains "helper:open-url-shortened-hides-the-long-url" \
                     "example.com/verify" "$out"
 assert_contains "helper:open-url-shortened-says-it-expires" "15 minutes" "$out"
+
+# ─── xdg-open, for the tools that never look at $BROWSER  (issue #609) ─────────
+# `cf auth login` is one: it spawns xdg-open by name. A link has to get exactly what open-url gives
+# it, and anything else has to be refused in words, because there is nothing in here to open it with.
+#
+# ONE CONTAINER for every case, like the gesture dump below, with the two variables the launcher
+# publishes. Each answer is under its own `== NAME`, with the status on its last line. stdout is
+# dropped rather than merged, so a message that moved there is gone.
+xo_dump="$(R 'export CS193V_HOST_OS=macos CS193V_HOST_PROJECTS=/PUB/projects
+xo() { echo "== $1"; shift; xdg-open "$@" 2>&1 >/dev/null; echo "rc=$?"; }
+link="https://example.com/verify?code=ABCD"
+echo "== open-url"; open-url "$link"
+echo "== link";     xdg-open "$link"
+mkdir -p lab1 ~/projects-old
+touch "lab1/my page.html" notes:1.txt /tmp/report.html
+ln -s /tmp/report.html link.html
+xo file          "lab1/my page.html"
+xo file-url      "file:///home/student/projects/lab1/my%20page.html#top"
+xo folder        .
+xo symlink       link.html
+xo sibling       ~/projects-old
+xo mailto        mailto:someone@example.com
+xo missing       nope.html
+xo missing-colon "my notes: draft.txt"
+xo colon         notes:1.txt
+xo none
+echo "print(1)" > types.py
+xo shadowed      "file:///home/student/projects/lab1/my%20page.html#top"')"
+xo_said() { printf '%s\n' "$xo_dump" | awk -v want="== $1" '/^== / { f = ($0 == want); next } f'; }
+
+xo_want="$(xo_said open-url)"
+assert_contains "xdg-open:open-url-answered-the-control" "https://example.com/verify?code=ABCD" "$xo_want"
+assert_eq "xdg-open:a-link-gets-what-open-url-gives-it" "$xo_want" "$(xo_said link)"
+
+# A file in ~/projects is on the student's computer too, so the answer is where. The file's place
+# in the folder and the folder itself are separate lines: joined, they would be no path on Windows.
+out="$(xo_said file)"
+assert_match    "xdg-open:a-project-file-is-named-within-the-folder" '^    lab1/my page\.html$' "$out"
+assert_match    "xdg-open:and-the-folder-is-named-on-its-own"        '^    /PUB/projects$'       "$out"
+assert_contains "xdg-open:and-says-how-to-get-there" "${CS193V_OPEN_MACOS:-NO-STRING}" "$out"
+assert_match    "xdg-open:and-does-not-claim-to-have-opened-it" '^rc=4$' "$out"
+# The same file as a file:// URL, escaped and with a fragment, is the same answer.
+assert_eq "xdg-open:a-file-url-is-the-file-it-names" "$out" "$(xo_said file-url)"
+# ...and still is beside a student's own types.py, which python3 -c would import as the real one.
+assert_eq "xdg-open:a-students-module-is-not-run" "$out" "$(xo_said shadowed)"
+# The folder itself has no place within the folder to name, so its sentence ends without a colon.
+out="$(xo_said folder)"
+assert_match "xdg-open:the-projects-folder-is-named" '^    /PUB/projects$' "$out"
+assert_match "xdg-open:and-nothing-is-named-within-it" 'in your projects folder$' "$out"
+
+# ONLY WHAT IS REALLY IN THE FOLDER IS PROMISED TO BE ON THEIR COMPUTER. The symlink is the case
+# that looks as if it is and is not; projects-old is the one a bare prefix match would take.
+out="$(xo_said symlink)"
+assert_match        "xdg-open:a-file-elsewhere-is-named-where-it-really-is" '^    /tmp/report\.html$' "$out"
+assert_says         "xdg-open:and-is-said-to-be-only-in-the-container" "exists only in the container" "$out"
+assert_not_contains "xdg-open:and-is-not-promised-on-their-computer" "/PUB/projects" "$out"
+assert_match        "xdg-open:and-is-not-opened" '^rc=4$' "$out"
+assert_says "xdg-open:a-sibling-of-projects-is-not-projects" "exists only in the container" "$(xo_said sibling)"
+
+# A missing file and a link nothing here opens are different mistakes. A colon does not make a link
+# of a file that exists, nor of a missing name no scheme could have.
+out="$(xo_said mailto)"
+assert_contains "xdg-open:another-kind-of-link-is-printed-back" "mailto:someone@example.com" "$out"
+assert_match    "xdg-open:and-fails" '^rc=4$' "$out"
+assert_match "xdg-open:a-missing-file-is-2"            '^rc=2$' "$(xo_said missing)"
+assert_match "xdg-open:a-missing-file-with-a-colon-is-2" '^rc=2$' "$(xo_said missing-colon)"
+# By the folder, not the name: a link would be printed back on a line just like the name's.
+assert_match "xdg-open:a-file-with-a-colon-is-a-file"  '^    /PUB/projects$' "$(xo_said colon)"
+assert_match "xdg-open:no-argument-is-1"               '^rc=1$' "$(xo_said none)"
 
 # ─── the watcher's fault modes, against the host's own gate ───────────────────
 # WHY THIS EXISTS AT ALL. The project rule is that malformed data from the container is FATAL and
@@ -1205,7 +1272,7 @@ record "node:apt-package-version" "$(R 'dpkg-query -Wf "\${Version}" nodejs')"
 assert_eq "node:not-apt-mark-held" "" "$(R 'apt-mark showhold' | do_tr -d ' \n')"
 assert_eq "absent:usr-local-lib-root-owned" "root" "$(R 'stat -c %U /usr/local/lib')"
 # ─── the student's global npm prefix  (issue #13) ──────────────────────────────
-# playwright, vercel and Claude Code are installed AS THE STUDENT, into the student's own
+# playwright, vercel, cf and Claude Code are installed AS THE STUDENT, into the student's own
 # npm prefix, so `npm ls -g` answers the question a student is actually asking.
 #
 # They used to be installed as root. Root's prefix is nodesource's /usr and the student's is
@@ -1222,21 +1289,23 @@ assert_ok "npm:ls-g-succeeds" \
           sh -c "$VT_RUN --rm --network=none --entrypoint sh '$TEST_IMAGE' -c 'npm ls -g --depth=0 >/dev/null'"
 globals="$(R 'npm ls -g --depth=0')"
 record "npm-globals" "$(printf '%s' "$globals" | do_tr '\n' ' ')"
-for pkg in "@anthropic-ai/claude-code" "@openai/codex" vercel playwright; do
-    assert_contains "npm:ls-g-lists-$pkg" "$pkg" "$globals"
+# The whole name, up to its version: `cf` is short enough to turn up inside another package's.
+for pkg in "@anthropic-ai/claude-code" "@openai/codex" vercel cf playwright; do
+    assert_contains "npm:ls-g-lists-$pkg" " $pkg@" "$globals"
 done
 
 # Student-owned, so `npm update -g` and Claude Code's own updater work in place rather than
 # writing a second copy somewhere else on PATH.
-assert_eq "npm:globals-are-student-owned" "student student student student" \
+assert_eq "npm:globals-are-student-owned" "student student student student student" \
     "$(R 'stat -c %U /home/student/.local/lib/node_modules/@anthropic-ai/claude-code \
                      /home/student/.local/lib/node_modules/@openai/codex \
                      /home/student/.local/lib/node_modules/vercel \
+                     /home/student/.local/lib/node_modules/cf \
                      /home/student/.local/lib/node_modules/playwright' | do_tr '\n' ' ' | sed 's/ *$//')"
 # And the prefix must be writable with no sudo — that is what the whole arrangement buys.
 assert_ok "npm:student-prefix-is-writable-without-sudo" \
           sh -c "$VT_RUN --rm --network=none --entrypoint sh '$TEST_IMAGE' -c 'test -w /home/student/.local/lib/node_modules && test -w /home/student/.local/bin'"
-for cmd in claude codex vercel playwright; do
+for cmd in claude codex vercel cf cloudflare playwright; do
     assert_eq "npm:$cmd-resolves-in-the-student-prefix" "/home/student/.local/bin/$cmd" \
               "$(R "command -v $cmd")"
 done
@@ -1474,6 +1543,29 @@ assert_eq "codex:installed-version-matches-the-pin" "${codex_want:-NO-PIN-IN-CON
 # `codex --version` left ~/.codex/tmp/arg0/ behind at 0.148 and ~/.codex/tmp/arg0-linux/ at 0.163,
 # both symlinks into that image's own copy of the binary.
 assert_eq "img:codex-home-is-empty" "" "$(R 'find /home/student/.codex -mindepth 1')"
+
+# ─── the Cloudflare CLI  (issue #609) ──────────────────────────────────────────
+# ONE CONTAINER, offline, as for Claude Code below. What the build left is read FIRST, because
+# `auth whoami` adds to it.
+cf_dump="$($VT_RUN --rm --network=none --entrypoint sh "$TEST_IMAGE" -c 'd=/home/student/.config/cloudflare
+echo "left: [$(find "$d" -mindepth 1 2>&1)]"
+echo "version: $(cf --version 2>&1)"
+echo "workerd: $(/home/student/.local/lib/node_modules/cf/node_modules/workerd/bin/workerd --version 2>&1)"
+cf auth whoami >/dev/null 2>&1
+echo "state: $(ls "$d" 2>&1 | tr "\n" " ")"' 2>&1)"
+cf_said() { printf '%s\n' "$cf_dump" | sed -n "s/^$1: //p"; }
+# Whole and against the pin, as for codex above.
+cf_want="$(sed -n 's/^ARG CF_VERSION=\(.*\)/\1/p' "$PRIVATE/Containerfile" | head -1)"
+assert_eq "cf:installed-version-matches-the-pin" "${cf_want:-NO-PIN-IN-CONTAINERFILE}" "$(cf_said version)"
+# NOTHING THE BUILD RAN IS LEFT IN THE VOLUME'S MOUNT TARGET, for codex-home's reason above. Most cf
+# commands write a random deviceId there for telemetry, which would make every student one device.
+assert_eq "img:cloudflare-home-is-empty" "[]" "$(cf_said left)"
+# ...and it is the directory cf really uses, or the volume, the deny rules and the notes all guard
+# the wrong one. `auth whoami` is a command that writes that deviceId, and needs no network.
+assert_contains "cf:keeps-its-state-in-the-volume" "state.json" "$(cf_said state)"
+# workerd is the one native binary cf brings, picked by npm for the CPU, and `--local` runs on it.
+assert_match "cf:workerd-runs-on-this-cpu" '^workerd [0-9]' "$(cf_said workerd)"
+
 # System bubblewrap. NOT a sandbox assertion: Anthropic's own docs say bwrap cannot mount a fresh
 # /proc in an unprivileged container, and #527 measured it failing on macOS hosts. This is here
 # because without the package codex warns "Codex could not find bubblewrap on PATH. Install

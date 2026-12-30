@@ -16,9 +16,9 @@ cd ~/cs193v
 ./cs193v
 ```
 
-You get a shell with node, python, git, the GitHub CLI, the Vercel CLI, Claude Code, Codex and
-Playwright with a headless Chromium installed, inside a tabbed terminal that tells you where
-you are. You can run `./cs193v` in as many terminal windows as you like; each gets its own
+You get a shell with node, python, git, the GitHub CLI, the Vercel CLI, the Cloudflare CLI, Claude
+Code, Codex and Playwright with a headless Chromium installed, inside a tabbed terminal that tells
+you where you are. You can run `./cs193v` in as many terminal windows as you like; each gets its own
 set of tabs in the **same** container. There is only ever one container.
 
 Everything about how it starts is in one plain text file you can read, in the `.config`
@@ -94,8 +94,8 @@ is what keeps the container off your machine.
 ### Not protected
 
 - **Anything in `projects/`.** By design; see above.
-- **Your Claude, GitHub and Vercel tokens.** They live in the container so you do not
-  have to log in constantly, and **code running in the container can send them
+- **Your Claude, Codex, GitHub, Vercel and Cloudflare tokens.** They live in the container so
+  you do not have to log in constantly, and **code running in the container can send them
   anywhere.** Network access is unrestricted, which it must be — agents fetch web pages,
   npm downloads packages, your projects call APIs. Once arbitrary HTTPS is allowed, a
   token can leave as a query parameter or a request body. **No allowlist can prevent
@@ -514,9 +514,10 @@ that *sound* protective actually are.
   signal, and the recovery is Ctrl-Q, which nobody knows. That is turned off here.
 - **No `man` pages** (the base image strips them). `tldr <command>` instead — and typing
   `man git` tells you so and names the `tldr` page to try, rather than failing obscurely.
-- **`claude`, `vercel` and `playwright` are ordinary global npm packages**, installed in your
-  own prefix rather than system-wide — so `npm ls -g` lists them, `npm update -g` works, and
-  `npm install -g <anything>` needs no `sudo`. Claude Code keeps itself up to date this way.
+- **`claude`, `codex`, `vercel`, `cf` and `playwright` are ordinary global npm packages**,
+  installed in your own prefix rather than system-wide — so `npm ls -g` lists them,
+  `npm update -g` works, and `npm install -g <anything>` needs no `sudo`. Claude Code keeps itself
+  up to date this way.
 - **Python has an interpreter and `pip`, and no libraries.** Nothing beyond the standard library
   is preinstalled, and `pip3 install pandas` — or anything else — works with **no `sudo` and no
   flags**. It installs into `~/.local`, your own directory, the same place the npm packages above

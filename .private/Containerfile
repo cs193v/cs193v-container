@@ -62,7 +62,7 @@
 FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914d4afc7a03
 
 # ─── Pinned inputs ─────────────────────────────────────────────────────────────
-# All four are exact, and none of them may be `latest`. These used to be CI's job: the
+# All of them are exact, and none may be `latest`. These used to be CI's job: the
 # published image was built once with explicit versions and every student pulled that one
 # artifact, so a floating ARG only meant CI drifted between runs. Now each student runs
 # this build themselves, and a floating ARG means TWO STUDENTS IN THE SAME LAB SECTION
@@ -462,9 +462,9 @@ RUN set -eux; \
 # not in a layer of their own, and that is a rebuild-cost decision. A recipe change re-runs its step
 # and every step after it. So a package added to layer 1 costs every installed student a full
 # rebuild (224-242 s, ~728 MB), while one added here re-runs this layer and every step below it:
-# Codex, Claude Code and the config and tldr steps. MEASURED as the rebuild an installed student
-# got when this layer arrived: 78 s, and ~257 MB received on the host's interface. It sits ABOVE
-# `ARG CODEX_VERSION` so that a Codex or Claude Code bump, the pins expected to move, never re-runs
+# cf, Codex, Claude Code and the config and tldr steps. MEASURED as the rebuild an installed student
+# got when this layer arrived, before cf: 78 s, and ~257 MB received on the host's interface. It sits
+# ABOVE `ARG CODEX_VERSION` so that a Codex or Claude Code bump, the pins expected to move, never re-runs
 # an apt step; 10-static.sh's containerfile:no-apt-from-the-codex-arg-down holds that line. A
 # Vercel, Playwright or Node bump does re-run it, as it re-ran bubblewrap's apt step before. The
 # next time the FROM digest moves, every step re-runs anyway: fold this into layer 1 then.
@@ -499,6 +499,29 @@ RUN set -eux; \
     bwrap --version; \
     host -V; \
     test -r /usr/share/bash-completion/bash_completion
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Layer 6c — the Cloudflare CLI, `cf`
+#
+# ITS OWN STEP RATHER THAN VERCEL'S (#609). In one RUN, a bump of either would reinstall both, and
+# cf moves: 1.0.0 shipped on 2026-12-08 and 1.4.0 on 2026-12-23. Below layer 6b so that a bump never
+# re-runs apt, and above Codex so that a Codex or Claude Code bump never re-runs this.
+#
+# THE PIN COVERS cf, NOT WHAT cf PULLS IN. Its dependencies are ranges, and the big one is workerd,
+# Cloudflare's runtime: 155 MB of this layer's 231 (arm64). A project that installs cf brings its own
+# copies, and the global cf hands over to the project's, so this set only matters outside one.
+#
+# `--version` IS THE ONE COMMAND TO RUN HERE. Most others write a random telemetry deviceId to
+# ~/.config/cloudflare/state.json. That directory is the cs193v-cloudflare volume's mount target, so
+# podman would seed the same id into every student's volume. 50-image.sh's
+# img:cloudflare-home-is-empty holds that line.
+# ─────────────────────────────────────────────────────────────────────────────
+####> Installing the Cloudflare CLI...
+ARG CF_VERSION=1.4.0
+RUN set -eux; \
+    su student -s /bin/sh -c "npm install -g 'cf@${CF_VERSION}'"; \
+    su student -s /bin/sh -c 'npm cache clean --force'; \
+    test "$(su student -s /bin/sh -c '/home/student/.local/bin/cf --version')" = "${CF_VERSION}"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Layer 7 — OpenAI Codex
@@ -725,6 +748,10 @@ COPY files/ /tmp/cs193v-files/
 #     eight body rows each by construction; this is what notices when an edit to the prose makes
 #     box() wrap a line and quietly adds a ninth.
 #
+#     `xdg-open` is for the tools that run it by name and never look at $BROWSER (#609). It hands
+#     links to open-url and refuses the rest. It is ours, not xdg-utils', which could open nothing
+#     in here either.
+#
 #     `man` is the odd one out and goes to /usr/bin, not /usr/local/bin, because it
 #     REPLACES something rather than adding it. Ubuntu's minimized base leaves a
 #     /usr/bin/man of its own that exits 0 and tells the reader to run `unminimize` — an
@@ -774,10 +801,10 @@ COPY files/ /tmp/cs193v-files/
 #     user created later cannot reintroduce it. 50-image.sh asserts the absence in the BUILT
 #     image, which is the only place this is visible -- the recipe merely stopped installing.
 #
-#  4. Pre-creates all SEVEN volume mount points STUDENT-OWNED. This is the load-bearing part.
+#  4. Pre-creates every volume mount point STUDENT-OWNED. This is the load-bearing part.
 #     ~/.cache/ms-playwright already exists by now — Layer 5 put the browser there — but it
 #     is listed here anyway so that one block names every mount point the volume set covers,
-#     rather than five of them plus one created as a side effect three layers earlier.
+#     rather than all but the one created as a side effect three layers earlier.
 #     podman auto-chowns an EMPTY named volume to the container user on first mount, then
 #     re-chowns it to match the image's directory at the mount target if that directory
 #     exists — and a root-owned target both yields a root-owned volume AND permanently
@@ -883,6 +910,8 @@ RUN set -eux; \
     bash -n /usr/local/bin/cs193v-portwatch; \
     python3 -c "import socket, subprocess, sys; s = socket.socket(); s.bind(('127.0.0.1', 8099)); s.listen(1); out = subprocess.run(['/usr/local/bin/cs193v-portwatch', '--once'], capture_output=True, text=True).stdout; sys.exit(0 if '8099:lo' in out.split() else 'portwatch --once did not classify 127.0.0.1:8099 as 8099:lo, said: ' + out.strip())"; \
     install -m 0755 /tmp/cs193v-files/open-url        /usr/local/bin/open-url; \
+    install -m 0755 /tmp/cs193v-files/xdg-open        /usr/local/bin/xdg-open; \
+    sh -n /usr/local/bin/xdg-open; \
     install -m 0755 /tmp/cs193v-files/shortlink       /usr/local/bin/shortlink; \
     install -m 0755 /tmp/cs193v-files/cs193v-linkbox /usr/local/bin/cs193v-linkbox; \
     bash -n /usr/local/bin/cs193v-linkbox; \
@@ -989,6 +1018,7 @@ RUN set -eux; \
     install -d -o student -g student -m 0700 /home/student/.claude-json; \
     install -d -o student -g student -m 0755 /home/student/.config; \
     install -d -o student -g student -m 0700 /home/student/.config/gh; \
+    install -d -o student -g student -m 0700 /home/student/.config/cloudflare; \
     install -d -o student -g student -m 0755 /home/student/.config/git; \
     install -o student -g student -m 0644 /dev/null /home/student/.config/git/config; \
     install -d -o student -g student -m 0755 /home/student/.local/share; \

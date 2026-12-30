@@ -79,6 +79,7 @@ or into your own output:
 - `~/.codex/auth.json`
 - `~/.config/gh/`
 - `~/.local/share/com.vercel.cli/`
+- `~/.config/cloudflare/`
 
 If a task seems to need a token, stop and ask the student to run the login command the tool
 owning it provides. Some of these are denied outright rather than merely discouraged, and that

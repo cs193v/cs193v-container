@@ -9,7 +9,7 @@ export CS193V_INSTANCE=yourname   # letters, digits, - and _ only
 ```
 
 Several people develop this container on one machine.
-The variable suffixes the **container name, the dev image tag, and all seven volumes
+The variable suffixes the **container name, the dev image tag, and all eight volumes
 together**. `.private/tests/lib/assert.sh` mirrors the same suffix, so
 `.private/tests/run-tests.sh` follows automatically.
 
@@ -81,8 +81,8 @@ nobody took.** The banner and the summary now both say how many suites ran, in w
 under which `-k` — check that line against what you typed before you believe a green number.
 
 Don't reach for `--everything-but-github` to check your own work: it rebuilds first, budgets
-about 15 GB and a long wall clock, and its last cost gate logs you out of claude, codex, gh
-and vercel.
+about 15 GB and a long wall clock, and its last cost gate logs you out of claude, codex, gh,
+vercel and cf.
 
 **Redirect the output to a file and read the file.** Don't pipe it through `head` or `tail` —
 that's how a failure ends up scrolled past instead of read. Write the file outside the working

@@ -23,6 +23,13 @@ NAME="cs193v${CS193V_INSTANCE:+-$CS193V_INSTANCE}"
 # spell the default out, and a suffixed instance would have missed whichever one drifted.
 TEST_IMAGE_DEFAULT="localhost/cs193v:local${CS193V_INSTANCE:+-$CS193V_INSTANCE}"
 export NAME TEST_IMAGE_DEFAULT
+# The volumes, sorted as LC_ALL=C sorts them. BY HAND rather than read out of container.args or
+# remove_volumes: those are what the suites compare it with.
+COURSE_VOLUMES='claude claude-json cloudflare codex gh git playwright vercel'
+course_volumes() {                    # course_volumes -> this instance's full names, one per line
+    local v
+    for v in $COURSE_VOLUMES; do printf '%s-%s\n' "$NAME" "$v"; done
+}
 
 # ─── output ────────────────────────────────────────────────────────────────────
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -663,7 +670,7 @@ for r in rows:
 # ─── machine-global podman state, narrowed to this run (#199) ──────────────────
 # `podman images` and `podman volume ls` answer for the whole COMPUTER, and several people
 # develop this container on one machine (CLAUDE.md). CS193V_INSTANCE suffixes the container
-# name, the dev image tag and the seven volumes; it cannot suffix the list. So the install
+# name, the dev image tag and the volumes; it cannot suffix the list. So the install
 # tier's host canaries used to cksum a 66-row listing spread across nine instances, and a
 # colleague's `./cs193v --rebuild` landing inside the 575 s fedora-e2e window reddened a case
 # that behaved perfectly (#199). Same bug as #74, one resource over: an assertion's verdict
@@ -713,16 +720,16 @@ host_image_rows() {                   # host_image_rows [INSTANCE] -> the rows t
 
 # Volume names on stdin. Volumes cannot be labelled -- the launcher creates them implicitly with
 # `-v name:path`, so there is no flag of ours to hang one on, the same constraint
-# 80-launcher-live.sh records for its stray check. The seven names are known, so the instance is
+# 80-launcher-live.sh records for its stray check. The names are known, so the instance is
 # whatever sits between the family prefix and one of them; a family name with no instance in it
 # (the bare cs193v-claude the launcher makes with no instance set) is the LEAK target and stays.
 host_volume_rows() {                  # host_volume_rows [INSTANCE] -> the names that could be ours
     local inst="${1-${CS193V_INSTANCE:-}}"
-    awk -v inst="$inst" -v v7='claude|claude-json|codex|gh|git|playwright|vercel' '
+    awk -v inst="$inst" -v vols="${COURSE_VOLUMES// /|}" '
         { mid = $0
-          if (match(mid, "^cs193v-.+-(" v7 ")$")) {
+          if (match(mid, "^cs193v-.+-(" vols ")$")) {
               sub(/^cs193v-/, "", mid)
-              sub("-(" v7 ")$", "", mid)
+              sub("-(" vols ")$", "", mid)
               if (mid != inst) next
           }
           print }'
