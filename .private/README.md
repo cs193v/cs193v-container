@@ -570,9 +570,9 @@ none.
 ### And four things on GitHub, before `setup-git` works for anybody
 
 `setup-git` (issue #49) configures git and then proves the student's fine-grained access token can
-do everything the course will ask of it. Three of these four are settings rather than code, and
-each one breaks *every* student at once if it is wrong. `run-tests.sh --release` records the values
-`setup-git` is compiled with and fails if the token expiry has gone stale.
+do everything the course will ask of it. All four are settings on GitHub rather than code, and
+each one breaks *every* student at once if it is wrong. `run-tests.sh --release` records the
+organization and sandbox name `setup-git` is compiled with.
 
 1. **`cs193v-students` → Settings → Personal access tokens → "Do not require administrator
    approval".** Requiring approval is GitHub's **default**, and it applies to fine-grained tokens
@@ -614,11 +614,14 @@ each one breaks *every* student at once if it is wrong. `run-tests.sh --release`
    structurally valid SUNetID that is nobody's, so this is what the `github` tier and the token
    ablations in `tests/MANUAL.md` write into instead of a real student's sandbox. Private, one
    commit, everybody's write access, same settings as the rest.
-4. **The token expiry in `files/setup-git`** (`CS193V_TOKEN_EXPIRY`) — a date, past the end of the
-   quarter. Students are told to choose it, and GitHub's prefilled link wants a lifetime in *days*,
-   so `setup-git` converts it on every run. A stale date is clamped to a 30-day floor rather than
-   emitted as a negative lifetime, so the symptom is tokens expiring in week 8 rather than a broken
-   link — which is why the release gate reads it and nothing in the everyday suite does.
+4. **The organization's maximum token lifetime must be at least `CS193V_TOKEN_DAYS`**, the 120 days
+   in `files/setup-git`. GitHub's default is 366, and it blocks a token that exceeds the maximum.
+
+   **Nothing here has to be moved each quarter.** Until #613 this was an end date, and a quarter that
+   started without moving it left students with 30-day tokens. The cost of a lifetime is that a token
+   can outlive the quarter, by about three months if it was made in week 8. Removing students from
+   the organization is what ends their access: GitHub says a token "will become inactive if the user
+   loses access to the resource".
 
 A sandbox accumulates closed issues, and that is expected rather than a fault: deleting an issue
 needs admin permission on the repository, which a student does not have on their own sandbox

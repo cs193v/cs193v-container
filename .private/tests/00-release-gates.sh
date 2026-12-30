@@ -12,11 +12,12 @@
 #
 # THEY ARE GREEN NOW. This header used to say they "fail today by design: the repo is scaffolding
 # with four deliberate blanks in it", and that stopped being true once the blanks were filled --
-# REPO_OWNER is cs193v, the stage-two URL serves the installer, the token expiry is set, and the
-# GitHub org and sandbox prefix are both real. Measured 2026-10-03: 50 pass, 0 fail, 2 skip. The
-# skips are opt-in rather than broken: they need CS193V_RELEASE_BUILD=yes (a ~6 GB no-cache
-# build). Offline it is 27 pass, 0 fail, 25 skip: an offline run, an unpushed tag, a failed fetch
-# and a base digest that will not resolve all name the same 52 assertions as this one (#409, #457).
+# REPO_OWNER is cs193v, the stage-two URL serves the installer, and the GitHub org and sandbox
+# prefix are both real. Measured 2026-12-29: 48 pass, 0 fail, 2 skip. The skips are opt-in rather
+# than broken: they need CS193V_RELEASE_BUILD=yes (a ~6 GB no-cache build). Offline it is 25 pass,
+# 0 fail, 25 skip (measured as 27, less the two assertions #613 removed): an offline run, an unpushed
+# tag, a failed fetch and a base digest that will not resolve all name the same 50 assertions as this
+# one (#409, #457).
 #
 # Run this before the quarter starts, and again after any change to the publishing setup.
 
@@ -46,9 +47,9 @@ assert_ne "installer:REPO_OWNER-not-empty" "" "$owner"
 # branch, or `.private/` moving -- and the consequence is that EVERY Windows student stops dead
 # at stage two with a network error that is not a network error.
 #
-# It belongs in the release tier for the same reason the token expiry in §6 does: it depends on
-# publication rather than on code, so it goes stale on someone else's schedule and a failure
-# here would be unactionable noise in the everyday suite.
+# It belongs in the release tier because it depends on publication rather than on code, so it
+# goes stale on someone else's schedule and a failure here would be unactionable noise in the
+# everyday suite.
 #
 # IT USED TO BE DELIBERATELY WEAK, AND #232 MADE ONE HALF STRICT AGAIN. This gate answered one
 # question -- "is something installer-shaped at that URL" -- because two stronger checks had been
@@ -683,43 +684,8 @@ fi
 record "checksum:$PRIVATE/install-cs193v.sh"          "$(do_sha256 "$PRIVATE/install-cs193v.sh" | awk '{print $1}')"
 record "checksum:$PRIVATE/install-cs193v-windows.cmd" "$(do_sha256 "$PRIVATE/install-cs193v-windows.cmd" | awk '{print $1}')"
 
-# ─── 6. the token expiry a student is told to choose ───────────────────────────
-# setup-git hands students a prefilled link with an expiration in it, and names the same date in
-# the by-hand steps. That date is the one value in this project that goes stale on a CALENDAR
-# rather than on a change to the code, so nothing in the everyday suite can catch it: every test
-# still passes, and a student is told to pick a date in the past.
-#
-# THIS LIVES IN THE RELEASE TIER for exactly that reason. A check in `static` would start failing
-# one day for everybody with no change to blame, which is how a suite gets ignored. Here it is
-# read once before the quarter starts, which is when the date needs setting anyway.
-#
-# setup-git clamps a stale date to a 30-day floor rather than emitting a negative lifetime, so the
-# consequence of ignoring this is a token that expires mid-quarter, not a broken link.
-expiry="$(sed -n 's/^CS193V_TOKEN_EXPIRY="${CS193V_TOKEN_EXPIRY:-\([0-9-]*\)}".*/\1/p' \
-          "$PRIVATE/files/setup-git" | head -1)"
-record "setup-git:token-expiry" "$expiry"
-assert_match "setup-git:token-expiry-is-a-date" '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$expiry"
-# 60 days, not one: a date inside the quarter it is meant to outlast is as wrong as a past one,
-# and a token that dies in week 8 costs every student who has one a repeat of setup-git.
-# The lifetime is read back out of setup-git's own link rather than recomputed here, so the two
-# cannot disagree about a leap year. The two path overrides are the same ones 45-setup-git.sh
-# uses: this runs on the HOST, where the image's /etc/cs193v does not exist.
-days="$(CS193V_TOKEN_EXPIRY="$expiry" \
-        CS193V_UI="$PRIVATE/files/cs193v-ui.sh" \
-        CS193V_MESSAGES="$PRIVATE/files/setup-git-messages.txt" \
-        bash "$PRIVATE/files/setup-git" --dev-print-token-url 2>/dev/null \
-        | sed -n 's/.*expires_in=\([0-9]*\).*/\1/p')"
-record "setup-git:token-lifetime-days" "$days"
-if [ -n "$days" ] && [ "$days" -ge 60 ]; then
-    pass "setup-git:token-expiry-is-comfortably-in-the-future"
-else
-    fail "setup-git:token-expiry-is-comfortably-in-the-future" \
-         "CS193V_TOKEN_EXPIRY in files/setup-git is $expiry, which is less than 60 days away.
-Set it past the end of the quarter — students are told to choose it, and the prefilled
-link carries it as a lifetime in days."
-fi
-
-# The organization and the sandbox NAME are the other values a new quarter moves, and a
+# ─── 6. where setup-git sends a student ────────────────────────────────────────
+# The organization and the sandbox NAME are the values a new quarter moves, and a
 # placeholder left in either would fail on every student at once. Recorded rather than asserted
 # against a literal: the point is that a human reads them before the quarter starts.
 sgval() {                             # sgval VAR -> the default compiled into files/setup-git

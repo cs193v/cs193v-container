@@ -347,9 +347,10 @@ assert_eq "sgflow:no-step-is-gated-on-weak-needles-alone" "" \
 # 80-column terminal MANUAL.md says to test in, and the token screen came to 53 rows against the
 # 23 the container's tmux leaves visible. 76 + 2 = 78 keeps two columns in hand.
 #
-# {{ORG}} AND {{EXPIRY}} ARE SUBSTITUTED, from setup-git's own defaults rather than from a copy
-# here, because "cs193v-students" is eight columns longer than the placeholder it replaces and a
-# line that fits in the file can overflow on a student's screen. {{ID}}, {{EMAIL}} and {{SANDBOX}}
+# {{ORG}} IS SUBSTITUTED, from setup-git's own default rather than from a copy here, because
+# "cs193v-students" is eight columns longer than the placeholder it replaces and a line that fits in
+# the file can overflow on a student's screen. {{EXPIRY}} is worked out at runtime (#613) and is
+# always ten columns, a YYYY-MM-DD date. {{ID}}, {{EMAIL}} and {{SANDBOX}}
 # are substituted for the same reason and at their widest, an eight-character SUNetID being the
 # longest Stanford issues.
 #
@@ -378,7 +379,7 @@ def default(var, fallback):
 org = default("CS193V_GH_ORG", "cs193v-students")
 prefix = default("CS193V_GH_SANDBOX_PREFIX", "sandbox-")
 subs = {"ORG": org,
-        "EXPIRY": default("CS193V_TOKEN_EXPIRY", "2026-12-31"),
+        "EXPIRY": "x" * 10,
         "URL": "http://localhost:65535/magic-token-link",
         # {{HOWTO}} IS THE PER-TERMINAL GESTURE (#321), measured at its CEILING rather than at
         # the widest row shipping today, because the value comes from outside this catalogue --

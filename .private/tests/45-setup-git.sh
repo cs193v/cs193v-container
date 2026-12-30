@@ -5,8 +5,8 @@
 #
 # WHY A UNIT SUITE AND NOT JUST THE SHIM ONE. Three of the four things this covers are decisions
 # made about a student's typing, and the cost of getting one wrong is not a crash — it is a
-# student being told their real SUNetID is invalid, or being handed a token link with an expiry a
-# year in the past. Those are cheap to enumerate and expensive to notice, which is exactly what a
+# student being told their real SUNetID is invalid, or being told to make a token that dies
+# mid-quarter. Those are cheap to enumerate and expensive to notice, which is exactly what a
 # table is for. The fourth, the probe plan, is a regression guard: GitHub does not permit three of
 # the operations the original design asked for, and "somebody puts one back" is a realistic future.
 # The fifth is newer — the repository is derived from the SUNetID now (issue #92), so the name the
@@ -33,7 +33,9 @@ export CS193V_MESSAGES="$PRIVATE/files/setup-git-messages.txt"
 # else instead.
 export CS193V_GH_ORG=cs193v-students
 export CS193V_GH_SANDBOX=
-export CS193V_TOKEN_EXPIRY=2026-12-31
+# NOT THE SHIPPED LIFETIME, so an assertion below that reads 97 is reading this variable and not a
+# number written into the link.
+export CS193V_TOKEN_DAYS=97
 
 assert_file "setup-git:exists" "$SG"
 assert_ok   "setup-git:parses" bash -n "$SG"
@@ -193,13 +195,13 @@ else
 fi
 
 # ─── the prefilled link ────────────────────────────────────────────────────────
-# CS193V_TODAY is what makes this assertable at all: expires_in is a number of DAYS and staff
-# configure a DATE, so without a pinned today this test would give a different answer tomorrow.
 url() { CS193V_TODAY="$1" bash "$SG" --dev-print-token-url; }
 
-# 2026-08-17 to 2026-12-31 is 136 days: 14 left in August, then 30 + 31 + 30 + 31.
-assert_contains "url:expiry-is-days-from-today" "expires_in=136" "$(url 2026-08-17)"
-assert_contains "url:leap-and-month-lengths"    "expires_in=137" "$(url 2026-08-16)"
+# THE SAME LIFETIME WHATEVER DAY IT IS (#613). A fixed end date used to be converted to days here, so
+# the number shrank through the quarter and was wrong after it. The `&` is part of the needle, or
+# 97 would be found in 970.
+assert_contains "url:carries-the-lifetime"        "expires_in=97&" "$(url 2026-08-17)"
+assert_contains "url:the-same-lifetime-next-year" "expires_in=97&" "$(url 2027-06-01)"
 # The three permissions the course needs, and the organization as resource owner. Named
 # individually so a deleted parameter says which one went.
 assert_contains "url:contents-write"  "contents=write"      "$(url 2026-08-17)"
@@ -212,10 +214,39 @@ assert_contains "url:is-the-fine-grained-page" \
 # kind of token with instructions that almost fit.
 assert_not_contains "url:not-the-classic-page" "settings/tokens/new" "$(url 2026-08-17)"
 
-# A configured expiry that has already passed is staff rot rather than student error, and the
-# floor keeps the link usable while 00-release-gates.sh is what fails loudly about the date.
-assert_contains "url:past-expiry-clamps-to-a-floor" "expires_in=30" "$(url 2027-06-01)"
-assert_contains "url:expiry-today-clamps-too"       "expires_in=30" "$(url 2026-12-31)"
+# THE LIFETIME THAT SHIPS, read off the link with nothing pinned. 90 days is an 11-week quarter and
+# about two weeks of setting up early; 366 is the most GitHub's link takes, and its default ceiling
+# for an organization's tokens. Shorter, and tokens die before the final project is in.
+shipped="$(env -u CS193V_TOKEN_DAYS bash "$SG" --dev-print-token-url \
+           | sed -n 's/.*[?&]expires_in=\([0-9]*\)&.*/\1/p')"
+record "url:shipped-lifetime-days" "$shipped"
+if [ "${shipped:-0}" -ge 90 ] && [ "$shipped" -le 366 ]; then
+    pass "url:shipped-lifetime-outlasts-a-quarter"
+else
+    fail "url:shipped-lifetime-outlasts-a-quarter" "expires_in is '$shipped', wanted 90 to 366"
+fi
+
+# THE SAME LIFETIME AS A DATE, for the by-hand steps: GitHub's page takes a day there, not a count.
+# Each row is a different way for the calendar arithmetic to be wrong, and every answer is from
+# GNU date rather than from the code.
+while read -r today days want why; do
+    assert_eq "expiry-date:$why" "$want" \
+              "$(CS193V_TODAY="$today" CS193V_TOKEN_DAYS="$days" bash "$SG" --dev-print-token-expiry)"
+done <<'DATES'
+2026-08-17 10  2026-08-27 within-a-month
+2026-08-17 14  2026-08-31 the-last-day-of-a-month
+2026-08-17 136 2026-12-31 across-several-months
+2027-01-04 120 2027-05-04 through-a-short-february
+2026-12-31 1   2027-01-01 into-the-next-year
+2027-01-01 366 2028-01-02 the-longest-github-allows
+2028-02-28 1   2028-02-29 a-leap-day
+2027-02-28 1   2027-03-01 no-leap-day
+2100-02-28 1   2100-03-01 no-leap-day-in-2100
+2000-02-28 1   2000-02-29 a-leap-day-in-2000
+DATES
+# ...and from the real clock, which is what a student gets and every row above pins away.
+assert_match "expiry-date:from-todays-date" '^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$' \
+             "$(env -u CS193V_TODAY bash "$SG" --dev-print-token-expiry)"
 
 # ─── the repository the probes work in ─────────────────────────────────────────
 # DERIVED FROM THE ID, which is the whole of issue #92: there is no fixed sandbox any more. Four
