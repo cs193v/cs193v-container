@@ -13,9 +13,9 @@
 # than hanging (ERRORS.md B13), so a bare launch here is driven through a real pty via LB()
 # and only the verbs use a plain pipe.
 #
-# Destructive: `--rebuild --logout` deletes all seven volumes, five of which are where claude/codex/gh/vercel
-# logins live. That test is therefore gated behind CS193V_DESTRUCTIVE=1 and skipped
-# otherwise, so running the suite can never log anybody out by surprise.
+# Destructive: `--rebuild --logout` deletes every volume, among them the ones that hold the
+# claude/codex/gh/vercel/cf logins. That test is therefore gated behind CS193V_DESTRUCTIVE=1 and
+# skipped otherwise, so running the suite can never log anybody out by surprise.
 
 set -u
 . "$(dirname -- "$0")/lib/assert.sh"
@@ -756,7 +756,7 @@ if [ "${CS193V_DESTRUCTIVE:-0}" = 1 ]; then
                     "Building the course container" "$(LV --rebuild --logout)"
 else
     skip "logout:volume-contents-are-gone" \
-         "destructive — it deletes the claude/codex/gh/vercel/git volumes. Re-run with CS193V_DESTRUCTIVE=1"
+         "destructive — it deletes the claude/codex/gh/vercel/cf/git volumes. Re-run with CS193V_DESTRUCTIVE=1"
     skip "logout:git-identity-is-gone" "see above"
     skip "logout:leaves-nothing-running" "see above"
     skip "logout:does-not-rebuild-a-current-image" "see above"
@@ -1294,13 +1294,10 @@ assert_ok "cleanup:the-container-under-test-exists" sh -c "podman container exis
 
 vols="$(podman volume ls --format '{{.Name}}' | LC_ALL=C sort | do_tr '\n' ' ')"
 record "cleanup:volumes" "$vols"
-# Same scoping. The seven are asserted by exact name so a MISSING one still fails, and the
+# Same scoping. They are asserted by exact name so a MISSING one still fails, and the
 # instance suffix comes from $NAME so the expectation tracks whichever instance is running.
-mine="$(podman volume ls --format '{{.Name}}' \
-        | grep -xE "$NAME-(claude|claude-json|codex|gh|vercel|playwright|git)" | LC_ALL=C sort | do_tr '\n' ' ')"
-assert_eq "cleanup:exactly-the-seven-cs193v-volumes" \
-          "$NAME-claude $NAME-claude-json $NAME-codex $NAME-gh $NAME-git $NAME-playwright $NAME-vercel" \
-          "$(printf '%s' "$mine" | sed 's/ *$//')"
+assert_eq "cleanup:every-cs193v-volume-exists" "$(course_volumes)" \
+          "$(podman volume ls --format '{{.Name}}' | grep -xF "$(course_volumes)" | LC_ALL=C sort)"
 # NEW SINCE THIS SUITE STARTED, and outside the cs193v family. Volumes cannot be labelled from
 # here -- the launcher creates them implicitly with `-v name:path`, so there is no flag of ours to
 # hang a label on -- and asking the whole machine put this assertion's verdict in the hands of

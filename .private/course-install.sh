@@ -152,8 +152,8 @@ WSL_DISTRO="CS193V"
 # about QEMU. BOTH MEASURED ON APPLE SILICON'S libkrun; an Intel Mac runs 5.8 on applehv (vfkit),
 # where neither has been measured yet -- tests/MANUAL.md §5.3 asks (#350).
 #
-# It is that this workload does not benefit from more. The image is 2.48 GB (2.66 GB at codex
-# 0.163, arm64) and a cold build is 242 s; nothing here scales with a bigger VM, so the ceiling
+# It is that this workload does not benefit from more. The image is 2.48 GB (2.89 GB on
+# arm64 with cf) and a cold build is 242 s; nothing here scales with a bigger VM, so the ceiling
 # costs a student nothing they would have used, and a smaller ceiling leaves more of a laptop for
 # the laptop. Raising it for a machine that really needs more is one `machine set --memory` away.
 #
@@ -1453,6 +1453,9 @@ build_image() {
 # about as much again for every release it updates itself to, never pruned (757 MB after one).
 # That second figure is not a build cost and does not move this floor, but it is disk the VM has
 # to hold all quarter; the staff README's "Codex's background server" has it.
+#
+# cf ADDED 233 MB (#609): 2,888,443,278 bytes at cf 1.4.0, on the machine that measured the last of
+# those. The floor has not been re-measured since any of them.
 #
 # TWO costs, and the second is the one that surprises. The build peaks above its own result
 # because at each step's commit the same bytes exist in the layers already written, in the

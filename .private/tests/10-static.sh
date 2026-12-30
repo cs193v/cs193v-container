@@ -121,6 +121,7 @@ assert_exec "exec:release"            "$PRIVATE/release.sh"
 assert_ok  "syntax:entrypoint"        bash -n "$PRIVATE/files/entrypoint.sh"
 assert_ok  "syntax:profile.d"         bash -n "$PRIVATE/files/profile.d/10-cs193v-shell.sh"
 assert_ok  "syntax:open-url"          sh -n "$PRIVATE/files/open-url"
+assert_ok  "syntax:xdg-open"          sh -n "$PRIVATE/files/xdg-open"
 # bash, not sh, and deliberately: the link box needs $SECONDS for a countdown that a
 # keystroke cannot stall, and `read -rsn1 -t` to poll for one. Neither is POSIX.
 assert_ok  "syntax:linkbox"           bash -n "$PRIVATE/files/cs193v-linkbox"
@@ -2676,6 +2677,7 @@ cf_grep() { printf '%s\n' "$cf_code" | grep -nE "$1" | head -1 | cut -d: -f1; }
 ln_node="$(cf_grep 'deb\.nodesource\.com')"
 ln_gh="$(cf_grep 'cli\.github\.com/packages')"
 ln_vercel="$(cf_grep "npm install -g [\"']vercel")"
+ln_cloudflare="$(cf_grep "npm install -g [\"']cf@")"
 ln_codex="$(cf_grep "npm install -g [\"']@openai/codex")"
 ln_claude="$(cf_grep "npm install -g [\"']@anthropic-ai/claude-code")"
 # CODEX SITS BEFORE CLAUDE CODE, and which of the two is last is a cache-cost decision rather
@@ -2685,13 +2687,17 @@ ln_claude="$(cf_grep "npm install -g [\"']@anthropic-ai/claude-code")"
 # (arm64). With codex earlier, a CLAUDE_CODE_VERSION bump re-runs ~310 MB; with codex last, the
 # same bump would drag codex along for ~695 MB. Which order is right depends on which pin moves more; the Containerfile's
 # layer 7 note has the threshold.
-if [ -n "$ln_claude" ] && [ -n "$ln_codex" ] && [ -n "$ln_vercel" ] && [ -n "$ln_gh" ] && [ -n "$ln_node" ] \
-   && [ "$ln_claude" -gt "$ln_codex" ] && [ "$ln_codex" -gt "$ln_vercel" ] \
+#
+# CLOUDFLARE'S cf SITS BETWEEN VERCEL AND CODEX (#609): its bump must not re-run Vercel's install.
+if [ -n "$ln_claude" ] && [ -n "$ln_codex" ] && [ -n "$ln_cloudflare" ] && [ -n "$ln_vercel" ] \
+   && [ -n "$ln_gh" ] && [ -n "$ln_node" ] \
+   && [ "$ln_claude" -gt "$ln_codex" ] && [ "$ln_codex" -gt "$ln_cloudflare" ] \
+   && [ "$ln_cloudflare" -gt "$ln_vercel" ] \
    && [ "$ln_vercel" -gt "$ln_gh" ] && [ "$ln_gh" -gt "$ln_node" ]; then
     pass "containerfile:claude-code-is-last-software-layer"
 else
     fail "containerfile:claude-code-is-last-software-layer" \
-         "want node < gh < vercel < codex < claude-code; got node=$ln_node gh=$ln_gh vercel=$ln_vercel codex=$ln_codex claude=$ln_claude"
+         "want node < gh < vercel < cf < codex < claude-code; got node=$ln_node gh=$ln_gh vercel=$ln_vercel cf=$ln_cloudflare codex=$ln_codex claude=$ln_claude"
 fi
 
 # NOTHING FROM `ARG CODEX_VERSION` DOWN RUNS APT. Codex and Claude Code are the pins expected to
@@ -2718,7 +2724,7 @@ fi
 # nothing would catch it. This does. See ERRORS.md B5.
 cf_lines="$(sed 's/#.*//' "$PRIVATE/Containerfile")"
 for pair in NODE_VERSION:nodesource PLAYWRIGHT_VERSION:playwright@ VERCEL_VERSION:vercel@ \
-            CODEX_VERSION:@openai/codex@ CLAUDE_CODE_VERSION:claude-code@; do
+            CF_VERSION:cf@ CODEX_VERSION:@openai/codex@ CLAUDE_CODE_VERSION:claude-code@; do
     var="${pair%%:*}"; use="${pair#*:}"
     ln_arg="$(printf '%s\n' "$cf_lines" | grep -n "^ARG $var=" | head -1 | cut -d: -f1)"
     ln_use="$(printf '%s\n' "$cf_lines" | grep -nF "$use" | head -1 | cut -d: -f1)"
@@ -2763,7 +2769,7 @@ assert_not_contains "containerfile:no-node-tarball-download" "nodejs.org/dist" \
 #
 # Asserted here, in milliseconds, rather than only in the image tier: reverting this costs a
 # ~2 GB rebuild to discover otherwise.
-for pkg in playwright vercel '@openai/codex' '@anthropic-ai/claude-code'; do
+for pkg in playwright vercel cf '@openai/codex' '@anthropic-ai/claude-code'; do
     line="$(printf '%s\n' "$cf_code" | grep -nE "npm install -g [\"']$pkg" | head -1)"
     case "$line" in
         *"su student"*) pass "containerfile:$pkg-installed-as-student" ;;
@@ -3583,16 +3589,16 @@ done
 # labeled 'claude', not 'node'", "setup-git is labeled 'setup-git', not 'bash'"), so what is
 # left to catch is a tool quietly dropping off the list.
 #
-# WHICH ENTRIES ARE LOAD-BEARING, measured in the image rather than assumed: `codex` and
-# `vercel` install as `#!/usr/bin/env node` scripts and `setup-git` is a bash script, so /proc
-# reports the INTERPRETER for all three, so without their entries those tabs would read `node`,
-# `node` and `bash`. This
+# WHICH ENTRIES ARE LOAD-BEARING, measured in the image rather than assumed: `codex`, `vercel`
+# and `cf` (installed under the name `cloudflare` too) are `#!/usr/bin/env node` scripts and
+# `setup-git` is a bash script, so /proc reports the INTERPRETER for all of them, and without
+# their entries those tabs would read `node` and `bash`. This
 # comment used to name `claude` and `codex` as that pair; `claude`'s bin is a 297 MB native ELF
 # now and reports `claude` on its own, and `gh` is a native ELF too. Both stay listed anyway --
 # `gh` as a genuine multi-tool, `claude` because a repackaging back to a node shim would
 # otherwise relabel every tab in the course. See the rationale in tabname.bash.
 tabname_list="$(sed -n '/^_CS193V_SHOW_ARG=/,/"$/p' "$PRIVATE/files/tmux/tabname.bash")"
-for tool in claude codex gh vercel setup-git; do
+for tool in claude codex gh vercel cf cloudflare setup-git; do
     assert_match "tmux:tabname-lists-$tool" "(^|[[:space:]])$tool([[:space:]]|\"|$)" "$tabname_list"
 done
 assert_ok  "tmux:shell-exists"   test -f "$PRIVATE/files/cs193v-shell"
@@ -4696,7 +4702,7 @@ assert_not_contains "containerfile:pep668-marker-not-deleted" "EXTERNALLY-MANAGE
 
 assert_ok  "containerfile:runs-as-student" grep -qx 'USER student' "$PRIVATE/Containerfile"
 
-# The bind mount lands at ~/projects, INSIDE $HOME alongside the five credential volumes.
+# The bind mount lands at ~/projects, INSIDE $HOME alongside the credential volumes.
 # The target must be pre-created student-owned in the image: podman auto-chowns an empty
 # named volume, but a bind mount onto a missing directory gets created root-owned, and then
 # nothing the student runs can write to their own work.
@@ -4722,6 +4728,11 @@ assert_eq "launcher:mount-destination-matches-WORKDIR" "$wd" "$mount_dst"
 fallback="$(sed -n 's/^_cs193v_fallback=//p' "$PRIVATE/files/tmux/newtab.bash" 2>/dev/null | head -1)"
 assert_eq "newtab:fallback-matches-MOUNT_DST" "$mount_dst" \
           "${fallback:-<no _cs193v_fallback= line in newtab.bash>}"
+# And the directory xdg-open tells a student is on their own computer too (#609).
+assert_eq "xdg-open:projects-matches-MOUNT_DST" "$mount_dst" \
+          "$(setting_of PROJECTS "$PRIVATE/files/xdg-open")"
+assert_ok "xdg-open:containerfile-installs-it" \
+          grep -qE 'files/xdg-open +/usr/local/bin/xdg-open' "$PRIVATE/Containerfile"
 
 # config_hash decides whether an existing container is stale. It must cover the mount
 # DESTINATION, not just the source: when this moved from /workspaces to ~/projects, every
@@ -4796,7 +4807,7 @@ assert_contains "args:userns-explicit-uid-gid" "--userns=keep-id:uid=1000,gid=10
 # LAUNCHER (build_run_args), where they are visible next to the code that computes them; a bind
 # added here would be the one place a host path could appear without anybody reading cs193v.
 #
-# The seven legitimate lines are `-v NAME:/container/path`, where NAME is a podman VOLUME name --
+# The legitimate lines are `-v NAME:/container/path`, where NAME is a podman VOLUME name --
 # so the test is whether the left-hand side looks like a path. Anything starting with /, ~ or .
 # is one. `--mount type=bind` is the other spelling and is rejected outright.
 #
@@ -4812,9 +4823,9 @@ assert_not_contains "invariant:no-bind-mount-syntax" "type=bind" "$args_live"
 # and a name in one but not the other leaks a volume --logout silently keeps.
 #
 # This is a grep, which this file otherwise avoids when a behavioural test proves the same
-# thing. Nothing here duplicates one. 30-launcher-shim.sh counts the `volume rm` calls
+# thing. Nothing here duplicates one. 30-launcher-shim.sh reads the `volume rm` calls
 # `--rebuild --logout` makes, which proves the launcher removes the volumes IT KNOWS ABOUT — it
-# compares remove_volumes against the shim's own expectation, never against container.args,
+# compares remove_volumes against the suites' own list, never against container.args,
 # so a volume added to container.args alone passes it. MANUAL.md §2.4 is the only end-to-end
 # check and it is deliberately human, because the honest automated version would delete a
 # developer's real logins. That gap is what this grep covers.
@@ -5468,7 +5479,7 @@ assert_ok "codex:containerfile-installs-the-managed-policy" \
 # naming auth.json would keep passing while protecting nothing; and ~/.codex/history.jsonl is
 # every prompt the student has typed to codex. ~/.claude stays file-level because it doubles as
 # Claude Code's own config and transcript home, which it legitimately reads.
-CRED_STORES=".claude/.credentials.json .config/gh .codex .local/share/com.vercel.cli"
+CRED_STORES=".claude/.credentials.json .config/gh .codex .local/share/com.vercel.cli .config/cloudflare"
 
 # THE RULES, NOT THE DOCUMENT'S TEXT, and this is the hazard the comment above
 # claude:no-requiredMinimumVersion warns about, one screen up, unfixed until #79. This was
@@ -5781,6 +5792,7 @@ assert_ok  "shellcheck:landing-point" shellcheck --severity=warning \
 # `man something` into a shell error on top of the missing manual page.
 assert_ok  "shellcheck:helpers" shellcheck --severity=warning \
                                 "$PRIVATE/files/open-url" \
+                                "$PRIVATE/files/xdg-open" \
                                 "$PRIVATE/files/cs193v-platform-messages" \
                                 "$PRIVATE/files/man"
 # cs193v-portwatch, which was in NO list at all until the #155 audit -- 455 lines of bash that

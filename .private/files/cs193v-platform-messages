@@ -15,9 +15,9 @@
 # Installed as /usr/local/bin/cs193v-platform-messages. Callers: cs193v-shell sets @copy-hint and
 # @select-correction from it at claim time, cs193v-linkbox prints its --link line, tmux.conf's
 # shifted-drag bindings show the --correct line through the option cs193v-shell set, setup-git
-# puts a line under each URL it shows (#321), and the COURSE NOTES tell the agent to run
-# --hostpath. That last one is the only mode a student's agent invokes directly; the rest are for
-# the launcher. Running any of them by hand is harmless.
+# puts a line under each URL it shows (#321), xdg-open prints --hostpath for a file in ~/projects
+# (#609), and the COURSE NOTES tell the agent to run --hostpath. That is the only mode a student's
+# agent invokes directly; the rest are for the launcher. Running any of them by hand is harmless.
 #
 # SETUP-GIT USES BOTH GESTURE MODES AND PICKS BY THE URL, not by the screen, which is the one
 # thing to know before editing either row. Its short `shortlink` URL can be clicked, so that gets

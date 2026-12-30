@@ -1241,7 +1241,7 @@ launcher --rebuild >/dev/null 2>&1
 assert_eq "rebuild:removes-container" "1" "$(shim_count '^rm ')"
 assert_eq "rebuild:creates-container" "1" "$(shim_count '^run ')"
 assert_eq "rebuild:current-recipe-builds-nothing" "0" "$(shim_count '^build ')"
-# --rebuild must keep logins: none of the seven volumes is touched.
+# --rebuild must keep logins: none of the volumes is touched.
 assert_eq "rebuild:keeps-volumes" "0" "$(shim_count '^volume rm')"
 out="$(launcher --rebuild)"
 assert_says_key "rebuild:says-logins-kept" status.rebuilding "$out"
@@ -1280,11 +1280,10 @@ launcher >/dev/null 2>&1
 shim_clear_log
 out="$(launcher --rebuild --logout)"
 assert_eq "logout:removes-container" "1" "$(shim_count '^rm ')"
-# SIX, since setup-git: the git identity and the credential helper live in a volume of their own
-# now, and --logout takes them with the tokens. Counted rather than named, so a volume added to
-# container.args and forgotten in remove_volumes fails here.
-if [ "$(shim_count '^volume rm')" -eq 7 ]; then pass "logout:removes-7-volumes"
-else fail "logout:removes-7-volumes" "removed $(shim_count '^volume rm')"; fi
+# The git identity and the credential helper live in a volume of their own, and --logout takes
+# them with the tokens. That container.args names the same ones is 10-static.sh's to check.
+assert_eq "logout:removes-every-volume" "$(course_volumes)" \
+          "$(sed -n 's/^volume rm //p' "$SHIM/argv.log" | LC_ALL=C sort)"
 assert_says_key "logout:says-you-are-logged-out" status.full-rebuilt "$out"
 # ...and it must NOT claim the thing it just deleted was kept: status.rebuilding says "logins are
 # kept", which is the wrong announcement for this path.
@@ -2257,6 +2256,7 @@ out="$(launcher --rebuild --no-cache)"
 assert_match "labels:names-the-node-step"      "\] +[0-9]+/$steps  Installing Node"           "$out"
 assert_match "labels:names-the-chromium-step"  "\] +[0-9]+/$steps  Installing Chromium"       "$out"
 assert_match "labels:names-the-vercel-step"    "\] +[0-9]+/$steps  Installing the Vercel CLI" "$out"
+assert_match "labels:names-the-cloudflare-step" "\] +[0-9]+/$steps  Installing the Cloudflare CLI" "$out"
 assert_match "labels:names-the-codex-step"     "\] +[0-9]+/$steps  Installing Codex"          "$out"
 assert_match "labels:names-the-first-step"     "\] +1/$steps  Downloading the base image"     "$out"
 # The tail of the file is ENV/USER/WORKDIR/ENTRYPOINT plus the LABEL podman synthesizes from

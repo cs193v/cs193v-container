@@ -1,0 +1,68 @@
+#!/bin/sh
+#
+# The `xdg-open` a CS193V program meets. Issue #609.
+#
+# Not every tool consults $BROWSER. `cf auth login` spawns `xdg-open` by name and never looks at
+# the variable (cf 1.4.0), and when there is no such command it tells the student to
+# `apt install xdg-utils` -- which would work until the next --rebuild threw it away. So links go
+# to open-url, and get the same box as everybody else's.
+#
+# EVERYTHING ELSE IS REFUSED, WITH THE REASON, on files/man's terms: there is no desktop in here,
+# so nothing can open a file, and exiting 0 would tell the caller something had. A file under
+# ~/projects is also on the student's own computer, so that one says where to find it. Handing a
+# file to open-url instead would tell a student to type `index.html` into their browser.
+#
+# WHO READS THIS: somebody who typed `xdg-open`, or an agent that did. A program that spawns it
+# usually discards the output and the status, and notices only a command that is missing.
+#
+# The exit codes are xdg-open's own: 1 bad usage, 2 no such file, 4 could not open it.
+
+PROJECTS="/home/student/projects"
+
+usage='usage: xdg-open <url | file>'
+case "$#:${1:-}" in
+    1:--help) printf '%s\n' "$usage"; exit 0 ;;
+    1:[!-]*)  ;;
+    *)        printf '%s\n' "$usage" >&2; exit 1 ;;
+esac
+
+path="$1"
+case "$1" in
+    http://*|https://*) exec /usr/local/bin/open-url "$1" ;;
+    # Percent-encoded, and it may carry a #fragment, so it takes a real parser. -I keeps the current
+    # folder off the import path, where a student's own types.py would run in place of Python's.
+    file:*) path="$(python3 -I -c 'import sys, urllib.parse as u
+print(u.unquote(u.urlsplit(sys.argv[1]).path))' "$1")" ;;
+esac
+
+if [ ! -e "$path" ]; then
+    # A scheme is letters, digits, + . and - up to the first colon. Asked only once the argument
+    # turned out not to be a file, because a file may have a colon in its name.
+    case "${path%%:*}" in
+        "$path"|''|[!A-Za-z]*|*[!A-Za-z0-9+.-]*)
+            printf "xdg-open: no such file: '%s'\n" "$path" >&2
+            exit 2 ;;
+    esac
+    printf '\nNothing in the CS193V container can open this kind of link:\n\n    %s\n\n' "$path" >&2
+    exit 4
+fi
+
+# RESOLVED FIRST, so a symlink out of ~/projects is not promised to be on the student's computer.
+real="$(realpath -- "$path")"
+{
+    printf '\nThe CS193V container has no desktop, so nothing in here can open files.\n'
+    case "$real" in
+        "$PROJECTS"|"$PROJECTS"/*)
+            printf 'This one is on your own computer too, in your projects folder'
+            # Apart, not joined: on Windows the folder is a \\wsl.localhost\... path, and a / glued
+            # onto the end of one opens nothing.
+            [ "$real" = "$PROJECTS" ] || printf ':\n\n    %s' "${real#"$PROJECTS"/}"
+            printf '\n\nYour projects folder is here:\n\n'
+            cs193v-platform-messages --hostpath | sed 's/^/    /' ;;
+        *)
+            printf 'This one exists only in the container:\n\n    %s\n\n' "$real"
+            printf 'To open it on your own computer, copy it into ~/projects first.\n' ;;
+    esac
+    printf '\n'
+} >&2
+exit 4

@@ -68,8 +68,8 @@
 #     OAuth URL splits across four rows, which would recreate #67 inside the thing meant to
 #     cure it.
 #
-# Limitation worth knowing: this only helps tools that honour $BROWSER. Anything calling
-# xdg-open directly is unaffected unless we also ship a command by that name.
+# This only reaches tools that honour $BROWSER. The ones that run xdg-open by name (`cf auth login`)
+# get here through files/xdg-open.
 
 # HOW LONG THE LINK LIVES, and the box counts down to this same moment — so the two numbers
 # have to be one number. Passed to shortlink explicitly rather than left to its default,

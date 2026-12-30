@@ -580,7 +580,7 @@ fi
 # being taught, and the managed-settings.json it has to accept is checked against the version
 # the image installs only by 50-image.sh's `claude doctor` checks. A student's copy auto-updates
 # past that version, and nothing re-checks it there.
-for arg in VERCEL_VERSION CODEX_VERSION CLAUDE_CODE_VERSION PLAYWRIGHT_VERSION; do
+for arg in VERCEL_VERSION CF_VERSION CODEX_VERSION CLAUDE_CODE_VERSION PLAYWRIGHT_VERSION; do
     v="$(run_checker sed -n "s/^ARG $arg=\(.*\)/\1/p" "$PRIVATE/Containerfile")"
     v="$(died_in "$v"; printf '%s\n' "$v" | head -1)"
     record "build:$arg" "$v"

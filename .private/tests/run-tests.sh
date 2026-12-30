@@ -761,7 +761,7 @@ if [ "$EVERYTHING" = yes ]; then
     printf '  %-13s %s\n' builds \
            './cs193v --rebuild first, then the nested, oldest-podman and no-cache builds'
     printf '  %-13s %s\n' destructive \
-           'CS193V_DESTRUCTIVE=1 -- deletes the claude/codex/gh/vercel/git volumes'
+           'CS193V_DESTRUCTIVE=1 -- deletes the claude/codex/gh/vercel/cf/git volumes'
     printf '  %-13s %s\n' needs 'about 15 GB free, and a long wall clock'
     # CLAUDE.md's hazard, and it earns a line HERE specifically because of the line above it:
     # with the volumes about to be deleted, an unset instance takes a colleague's logins too.

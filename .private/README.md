@@ -34,6 +34,7 @@ projects/                      the student's work; the only directory shared wit
     tmux/tmux.conf             the beginner-locked tmux configuration
     tmux/tabname.bash          tab labels for wrapper commands ("sudo apt", "claude")
     open-url                   the $BROWSER stub
+    xdg-open                   links to open-url; refuses files, saying where they are
     shortlink                  a local redirect server, so a URL a student must click
                                fits on one line (issue #67). python3, not shell: it has
                                to LISTEN, and /dev/tcp cannot
@@ -771,6 +772,12 @@ Five details that will not be obvious from the code, each of which cost a debugg
   `open-url` that was SIGKILLed with no trap left to run. The error frame has no clock and no
   timeout: it waits for the student.
 
+**`$BROWSER` does not reach every tool, so there is an `xdg-open` too (#609).** `cf auth login`
+runs it by name, for one. `files/xdg-open` hands links to `open-url` and refuses everything else;
+its header says why. The cost: a program that only notices a *missing* `xdg-open` now believes it
+worked, so one that would have printed its link at that point no longer does. `cf` prints its link
+and code first.
+
 Whether `gh` and `vercel` capture stdout too is still not established, and no longer matters
 much: in tmux they all get the popup regardless.
 
@@ -1152,7 +1159,7 @@ Three things to know before re-tuning any of that text:
 ### Two people on one computer: `CS193V_INSTANCE`
 
 By default every checkout on a machine shares the same container (`cs193v`), the same dev
-image (`localhost/cs193v:local`) and the same seven volumes. Two people developing at once
+image (`localhost/cs193v:local`) and the same volumes. Two people developing at once
 therefore collide, and not cleanly: whoever ran `--rebuild` last owns the container the
 other is about to shell into, and either one's `--rebuild --logout` deletes the other's logins.
 
@@ -1164,7 +1171,7 @@ export CS193V_INSTANCE=yourname
 ./cs193v doctor                   # reports container cs193v-yourname
 ```
 
-It suffixes the container name, the dev image tag and all seven volume names together —
+It suffixes the container name, the dev image tag and every volume name together —
 partial suffixing would be worse than none, since `--rebuild --logout` would still cross
 instances. `MOUNT_DST`, the workspace path and the `cs193v.dir` label are deliberately not
 suffixed: those are already per-directory.
@@ -1480,7 +1487,7 @@ GitHub account. It runs `./cs193v --rebuild` first, because the image, container
 hard-fail without one, and it sets the five cost gates those tiers otherwise skip —
 `CS193V_INSTALL_NESTED`, `CS193V_INSTALL_NESTED_BUILD`, `CS193V_MINPODMAN_BUILD`,
 `CS193V_RELEASE_BUILD` and `CS193V_DESTRUCTIVE`. **Budget about 15 GB and a long wall clock,
-and expect to be logged out of claude, codex, gh and vercel**: the last of those
+and expect to be logged out of claude, codex, gh, vercel and cf**: the last of those
 gates is what unskips the `--rebuild --logout` test, which deletes the volumes those logins live
 in. It says all of this on screen before it starts. Set `CS193V_INSTANCE` first or it is the
 *shared* volumes it deletes.

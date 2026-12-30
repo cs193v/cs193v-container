@@ -375,7 +375,8 @@ machine. Note the explicit `truetype()` path — Pillow does not go through font
 tests the font files rather than their discoverability.
 
 ### §8.1 / §8.2 — logins with no browser in the container
-`claude` then `/login`; then `gh auth login`; then `vercel login`; then `codex login`.
+`claude` then `/login`; then `gh auth login`; then `vercel login`; then `cf auth login`; then
+`codex login`.
 *Expect:* a login completes. Whether you SEE the `$BROWSER` stub's box depends on the caller —
 see the known limitation below.
 
@@ -479,7 +480,7 @@ Also worth one look: open the same link **twice**, and open it again after a few
 meant to serve any number of times for fifteen minutes and then stop.
 During `gh auth login`, answer **yes** to "Authenticate Git with your GitHub credentials?"
 then confirm `git push` works from a test repo.
-*Automated:* the stub itself, and that all five credential directories are student-owned
+*Automated:* the stub itself, and that all the credential directories are student-owned
 volumes with deny rules (`50-image.sh`).
 *ERRORS.md B10 no longer needs settling here.* It asked whether Claude Code's auto-update
 works given where the CLI is installed; it does, and the check turned out not to need a
@@ -804,10 +805,10 @@ working there afterwards while it works fine on a laptop. That is why the contai
 was removed rather than left making half a claim.
 
 ### §2.4 / §9.2 — `--rebuild --logout` really deletes the volumes
-Destructive: it logs you out of claude, codex, gh and vercel, and takes the git identity `setup-git`
-configured with them — the credential helper line lives in that volume, so leaving it behind would
-point git at a token that no longer exists. Gated behind an opt-in so a routine suite run cannot do
-it to you:
+Destructive: it logs you out of claude, codex, gh, vercel and cf, and takes the git identity
+`setup-git` configured with them — the credential helper line lives in that volume, so leaving it
+behind would point git at a token that no longer exists. Gated behind an opt-in so a routine suite
+run cannot do it to you:
 ```sh
 CS193V_DESTRUCTIVE=1 .private/tests/run-tests.sh --tier live
 ```

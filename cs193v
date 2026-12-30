@@ -639,7 +639,7 @@ has_machine() {                       # is a podman machine in play (macOS)?
 
 # ─── developer instance ────────────────────────────────────────────────────────
 # CS193V_INSTANCE gives one computer several INDEPENDENT installations. It suffixes the
-# container name, the dev image tag and all six volume names TOGETHER, which is the point:
+# container name, the dev image tag and every volume name TOGETHER, which is the point:
 # suffixing only some of them is worse than suffixing none, because `--rebuild --logout` in one
 # instance would still destroy the other instance's logins.
 #
@@ -1656,7 +1656,7 @@ remove_container() { tunnel_down; pmq rm -f "$NAME"; }
 # student and "cs193v-<instance>-claude" for a developer, matching container.args either way.
 remove_volumes() {
     local v
-    for v in claude claude-json codex gh vercel playwright git; do
+    for v in claude claude-json codex gh vercel cloudflare playwright git; do
         pmq volume rm "$NAME-$v"
     done
 }
