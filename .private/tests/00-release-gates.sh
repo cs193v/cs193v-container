@@ -10,14 +10,11 @@
 # they are kept out of the everyday suite. A suite that is permanently red teaches you to ignore
 # it.
 #
-# THEY ARE GREEN NOW. This header used to say they "fail today by design: the repo is scaffolding
-# with four deliberate blanks in it", and that stopped being true once the blanks were filled --
-# REPO_OWNER is cs193v, the stage-two URL serves the installer, and the GitHub org and sandbox
-# prefix are both real. Measured 2026-12-29: 48 pass, 0 fail, 2 skip. The skips are opt-in rather
-# than broken: they need CS193V_RELEASE_BUILD=yes (a ~6 GB no-cache build). Offline it is 25 pass,
-# 0 fail, 25 skip (measured as 27, less the two assertions #613 removed): an offline run, an unpushed
-# tag, a failed fetch and a base digest that will not resolve all name the same 50 assertions as this
-# one (#409, #457).
+# THEY ARE GREEN, so a red one is worth reading. Measured 2026-12-29: 48 pass, 0 fail, 2 skip. The
+# skips are opt-in rather than broken: they need CS193V_RELEASE_BUILD=yes (a ~6 GB no-cache build).
+# Offline it is 25 pass, 0 fail, 25 skip (worked out, not re-run): an offline run, an unpushed tag, a
+# failed fetch and a base digest that will not resolve all name the same 50 assertions as this one
+# (#409, #457).
 #
 # Run this before the quarter starts, and again after any change to the publishing setup.
 
@@ -685,9 +682,9 @@ record "checksum:$PRIVATE/install-cs193v.sh"          "$(do_sha256 "$PRIVATE/ins
 record "checksum:$PRIVATE/install-cs193v-windows.cmd" "$(do_sha256 "$PRIVATE/install-cs193v-windows.cmd" | awk '{print $1}')"
 
 # ─── 6. where setup-git sends a student ────────────────────────────────────────
-# The organization and the sandbox NAME are the values a new quarter moves, and a
-# placeholder left in either would fail on every student at once. Recorded rather than asserted
-# against a literal: the point is that a human reads them before the quarter starts.
+# The organization and the sandbox NAME are the values a new quarter moves, and a placeholder left in
+# either would fail on every student at once. Recorded rather than asserted against a literal: the
+# point is that a human reads them before the quarter starts.
 sgval() {                             # sgval VAR -> the default compiled into files/setup-git
     local s
     s="$(run_checker sed -n "s/^$1=\"\${$1:-\([^}]*\)}\".*/\1/p" "$PRIVATE/files/setup-git")"

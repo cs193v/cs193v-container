@@ -27,9 +27,10 @@
 set -u
 
 # ─── configuration ─────────────────────────────────────────────────────────────
-# The five values a future quarter has to move, and nothing else. Overridable from the
-# environment so the test suite and a staff dry run can point at a scratch organization
-# instead of the real one — a student never sets any of them.
+# What staff configure, and nothing else. A new quarter may move the organization and the sandbox
+# prefix; the rest stay as they are. Overridable from the environment so the test suite and a staff
+# dry run can point at a scratch organization instead of the real one — a student never sets any of
+# them.
 CS193V_GH_ORG="${CS193V_GH_ORG:-cs193v-students}"
 # THE SANDBOX IS PER-STUDENT (issue #92). The homework deploy script releases one repository per
 # student at the start of the quarter, named for their SUNetID, so the name cannot be a constant
