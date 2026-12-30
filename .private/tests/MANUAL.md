@@ -141,15 +141,11 @@ hand, click *Generate token* and confirm, then open the token's own page at
 |---|---|---|
 | Resource owner | `cs193v-students` | **measured 2026-08-17: yes** |
 | Repository access | `All repositories` | **measured 2026-08-19: yes** |
-| Expiration | `CS193V_TOKEN_DAYS` days from today | **inferred from fall 2026: yes** |
+| Expiration | `CS193V_TOKEN_DAYS` days from today | **measured 2026-12-30: yes** |
 
-**Expiration is inferred rather than read off the page.** A link whose lifetime GitHub ignored would
-get its default of 30 days, so fall 2026's tokens would have died mid-quarter, and no student
-reported having to authenticate again.
-
-**Asking for more than the organization's maximum does not take**, measured 2026-12-30: a 120-day
-link showed "The requested expiration (120 days) exceeds the allowed limit of 110 days for
-cs193v-students" and defaulted to 30 days.
+**Expiration takes only up to the organization's maximum**, measured 2026-12-30: a 100-day link works,
+and a 120-day one showed "The requested expiration (120 days) exceeds the allowed limit of 110 days
+for cs193v-students" and defaulted to 30 days.
 
 It is still the field to read most carefully. A wrong **Repository access** would stop the student at
 `git clone` with `err.clone`, which names it as item 2 and is recoverable; a wrong **Expiration** is
