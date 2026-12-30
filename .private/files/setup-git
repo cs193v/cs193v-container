@@ -41,9 +41,11 @@ CS193V_GH_SANDBOX_PREFIX="${CS193V_GH_SANDBOX_PREFIX:-sandbox-}"
 # test at one fixed repository instead. A value left in this file would point the whole class at one
 # repo, which is why 00-release-gates.sh refuses one.
 CS193V_GH_SANDBOX="${CS193V_GH_SANDBOX:-}"
-# The expiration students are told to choose, as a date. GitHub's prefill parameter wants a
-# number of DAYS, so the date is converted at runtime — see expiry_days.
-CS193V_TOKEN_EXPIRY="${CS193V_TOKEN_EXPIRY:-2026-12-31}"
+# How long a student's token lasts, in days from the day they run this. NOT AN END DATE, which is
+# what it was until #613: a date had to be moved and released every quarter, and one that was not
+# left students with 30-day tokens. 120 is an 11-week quarter with room for setting up early. GitHub
+# takes 366 at most, and an organization whose own maximum is lower blocks a token that exceeds it.
+CS193V_TOKEN_DAYS="${CS193V_TOKEN_DAYS:-120}"
 # Whether to offer the prefilled token link at all.
 #
 # THIS IS A SWITCH BECAUSE THE PREFILL WAS KNOWN-FRAGILE, AND IT WAS TESTED. GitHub's template
@@ -293,39 +295,34 @@ token_kind() {
 }
 
 # ─── the token link ────────────────────────────────────────────────────────────
-# GitHub's prefill takes a LIFETIME IN DAYS, and staff configure a DATE — so the difference is
-# computed here, on every run, which is also what keeps the link honest as the quarter goes on.
+# The day the token expires, for the by-hand steps: GitHub's prefill takes a LIFETIME IN DAYS, but
+# its page takes a DATE.
 #
 # ARITHMETIC RATHER THAN `date -d`, because -d is a GNU extension and 45-setup-git.sh runs this
-# on a TA's Mac, where it silently means something else. This is the standard days-from-civil
-# algorithm; CS193V_TODAY exists so a test can pin the answer instead of changing it daily.
-expiry_days() {
+# on a TA's Mac, where it silently means something else. CS193V_TODAY exists so a test can pin the
+# answer instead of changing it daily.
+expiry_date() {
     local today
     today="${CS193V_TODAY:-$(date -u +%Y-%m-%d)}"
-    LC_ALL=C awk -v a="$today" -v b="$CS193V_TOKEN_EXPIRY" '
-        function days(s,   p, y, m, d, era, yoe, doy, doe) {
-            split(s, p, "-"); y = p[1] + 0; m = p[2] + 0; d = p[3] + 0
-            if (m <= 2) y--
-            era = int((y >= 0 ? y : y - 399) / 400)
-            yoe = y - era * 400
-            doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
-            doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
-            return era * 146097 + doe - 719468
+    LC_ALL=C awk -v today="$today" -v n="$CS193V_TOKEN_DAYS" '
+        function month_days(y, m) {
+            if (m == 2) return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28
+            return (m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31
         }
         BEGIN {
-            n = days(b) - days(a)
-            # A configured expiry that has already passed is staff rot, not student error, and
-            # there is nothing useful to say to a student about it. 30 days keeps them working
-            # while 00-release-gates.sh is what fails loudly about the date itself.
-            if (n < 30) n = 30
-            print n
+            split(today, p, "-"); y = p[1] + 0; m = p[2] + 0; d = p[3] + n
+            while (d > month_days(y, m)) {
+                d -= month_days(y, m)
+                if (++m > 12) { m = 1; y++ }
+            }
+            printf "%04d-%02d-%02d\n", y, m, d
         }'
 }
 
 token_url() {
     printf '%s?name=CS193V&target_name=%s&expires_in=%s&contents=write&issues=write&pull_requests=write' \
            'https://github.com/settings/personal-access-tokens/new' \
-           "$CS193V_GH_ORG" "$(expiry_days)"
+           "$CS193V_GH_ORG" "$CS193V_TOKEN_DAYS"
 }
 
 # WHAT THE STUDENT IS ACTUALLY SHOWN, which is not what token_url returns. That URL is 157
@@ -692,7 +689,7 @@ ask_token() {
     # An `if` rather than `[ ... ] &&`, because this is the last command in the branch and a
     # false test would make ask_token itself return 1.
     if [ "$byhand" = yes ]; then
-        say token.byhand "ORG=$CS193V_GH_ORG" "EXPIRY=$CS193V_TOKEN_EXPIRY" \
+        say token.byhand "ORG=$CS193V_GH_ORG" "EXPIRY=$(expiry_date)" \
                          "HOWTO=$(gesture --copy)"
     fi
     say token.paste
@@ -1285,6 +1282,8 @@ dev_seam() {
             else line=''; IFS= read -r line || true; token_kind "$line"; fi ;;
         --dev-print-token-url)
             token_url; printf '\n' ;;
+        --dev-print-token-expiry)
+            expiry_date ;;
         --dev-check-state)
             check_state "${2-}" "${3-}" ;;
         --dev-sandbox-repo)

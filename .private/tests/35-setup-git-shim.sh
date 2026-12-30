@@ -46,13 +46,13 @@ record "sg:leftover-dirs-from-an-earlier-run" "$(sg_sweep_stale)"
 
 SG_SETUP_GIT="$PRIVATE/files/setup-git"
 SGM="$PRIVATE/files/setup-git-messages.txt"
-# Every run needs these four: two to find the helper and the catalogue in the CHECKOUT rather than
-# at the image paths, and two to pin the organization and the date, so a staff member with either
-# exported in their shell gets the same answers CI does. sg_run appends TMPDIR and CS193V_SGSHIM
+# Every run needs these five: two to find the helper and the catalogue in the CHECKOUT rather than
+# at the image paths, and three to pin the organization, the token's lifetime and today, so a
+# staff member with any of them exported in their shell gets the same answers CI does. sg_run appends TMPDIR and CS193V_SGSHIM
 # per run, because those change with each fresh shim. One VAR=VALUE per element: see sg_cmd.
 SG_ENV=("CS193V_UI=$PRIVATE/files/cs193v-ui.sh" "CS193V_MESSAGES=$SGM")
 SG_ORG=cs193v-students
-SG_ENV+=("CS193V_GH_ORG=$SG_ORG" CS193V_TOKEN_EXPIRY=2026-12-31 CS193V_TODAY=2026-08-17)
+SG_ENV+=("CS193V_GH_ORG=$SG_ORG" CS193V_TOKEN_DAYS=130 CS193V_TODAY=2026-08-17)
 
 # THE STAFF BOX'S TWO LABELS, read from the catalogue once. err.setup-failed-details is four
 # "Label: {{VALUE}}" lines, so neither msg_text nor msg_text_tail can reach the labels -- the
@@ -342,6 +342,9 @@ sg_says "byhand:shows-the-steps"      token.byhand   "$SG_OUT"
 sg_has_times "byhand:says-how-to-copy-the-urls"        1 "$g_copy"  "$SG_OUT"
 sg_has_times "byhand:still-named-the-click-on-the-short-link" 1 "$g_apple" "$SG_OUT"
 sg_says "byhand:then-accepts-a-token" status.all-set "$SG_OUT"
+# THE DAY THE LINK WOULD HAVE PICKED (#613): SG_ENV's 130 days from its today. Worked out on each run,
+# where it used to be a date somebody had to move every quarter.
+sg_has "byhand:names-the-day-the-token-expires" "2026-12-25" "$SG_OUT"
 # THE THREE THINGS THE OLD STEPS GOT WRONG about GitHub's page, each asserted by the phrase that
 # fixes it, because each one stopped a student who followed the instructions exactly:
 #   * the page is opened directly, so there is no "Generate new token" button to click first;

@@ -141,13 +141,15 @@ hand, click *Generate token* and confirm, then open the token's own page at
 |---|---|---|
 | Resource owner | `cs193v-students` | **measured 2026-08-17: yes** |
 | Repository access | `All repositories` | **measured 2026-08-19: yes** |
-| Expiration | whatever `CS193V_TOKEN_EXPIRY` says | **NOT MEASURED** |
+| Expiration | `CS193V_TOKEN_DAYS` days from today | **inferred from fall 2026: yes** |
 
-**Expiration is the one still unmeasured**, and it is the one nothing else can catch. A wrong
-**Repository access** would stop the student at `git clone` with `err.clone`, which names it as
-item 2 and is recoverable; a wrong **Expiration** is silent until the token dies mid-quarter, and
-neither the probes nor any test can see it — `00-release-gates.sh` checks the date `setup-git` is
-compiled with, not the date GitHub gave the token. If it reads wrong, put one line back into
+**Expiration is inferred rather than read off the page.** A link whose lifetime GitHub ignored would
+get its default of 30 days, so fall 2026's tokens would have died mid-quarter, and no student
+reported having to authenticate again. It is still the field to read most carefully, because nothing
+else can catch it. A wrong **Repository access** would stop the student at `git clone` with
+`err.clone`, which names it as item 2 and is recoverable; a wrong **Expiration** is silent until the
+token dies, and neither the probes nor any test can see it — `45-setup-git.sh` checks the lifetime
+`setup-git` asks for, not the one GitHub gave the token. If it reads wrong, put one line back into
 `token.prefill` naming the field and record what GitHub actually did here.
 
 **That used to say "there are four rows of headroom on that screen", and there are none.** The
