@@ -44,9 +44,10 @@ CS193V_GH_SANDBOX_PREFIX="${CS193V_GH_SANDBOX_PREFIX:-sandbox-}"
 CS193V_GH_SANDBOX="${CS193V_GH_SANDBOX:-}"
 # How long a student's token lasts, in days from the day they run this. NOT AN END DATE, which is
 # what it was until #613: a date had to be moved and released every quarter, and one that was not
-# left students with 30-day tokens. 120 is an 11-week quarter with room for setting up early. GitHub
-# takes 366 at most, and an organization whose own maximum is lower blocks a token that exceeds it.
-CS193V_TOKEN_DAYS="${CS193V_TOKEN_DAYS:-120}"
+# left students with 30-day tokens. 100 is an 11-week quarter with room for setting up early. It has
+# to stay within the organization's own maximum, which is 110: asked for more, GitHub's page shows a
+# warning and falls back to 30 days.
+CS193V_TOKEN_DAYS="${CS193V_TOKEN_DAYS:-100}"
 # Whether to offer the prefilled token link at all.
 #
 # THIS IS A SWITCH BECAUSE THE PREFILL WAS KNOWN-FRAGILE, AND IT WAS TESTED. GitHub's template

@@ -145,12 +145,17 @@ hand, click *Generate token* and confirm, then open the token's own page at
 
 **Expiration is inferred rather than read off the page.** A link whose lifetime GitHub ignored would
 get its default of 30 days, so fall 2026's tokens would have died mid-quarter, and no student
-reported having to authenticate again. It is still the field to read most carefully. A wrong
-**Repository access** would stop the student at `git clone` with `err.clone`, which names it as
-item 2 and is recoverable; a wrong **Expiration** is silent until the token dies, and neither the
-probes nor any test looks at it — `45-setup-git.sh` checks the lifetime `setup-git` asks for, not
-the one GitHub gave the token. If it reads wrong, put one line back into
-`token.prefill` naming the field and record what GitHub actually did here.
+reported having to authenticate again.
+
+**Asking for more than the organization's maximum does not take**, measured 2026-12-30: a 120-day
+link showed "The requested expiration (120 days) exceeds the allowed limit of 110 days for
+cs193v-students" and defaulted to 30 days.
+
+It is still the field to read most carefully. A wrong **Repository access** would stop the student at
+`git clone` with `err.clone`, which names it as item 2 and is recoverable; a wrong **Expiration** is
+silent until the token dies, and neither the probes nor any test looks at it — `45-setup-git.sh`
+checks the lifetime `setup-git` asks for, not the one GitHub gave the token. If it reads wrong, put
+one line back into `token.prefill` naming the field and record what GitHub actually did here.
 
 **That used to say "there are four rows of headroom on that screen", and there are none.** The
 figure did not survive being measured, whatever it was counting: the link path was 21 rows of the

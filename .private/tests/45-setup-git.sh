@@ -214,15 +214,16 @@ assert_contains "url:is-the-fine-grained-page" \
 assert_not_contains "url:not-the-classic-page" "settings/tokens/new" "$(url)"
 
 # THE LIFETIME THAT SHIPS, read off the link with nothing pinned. Under 90 days, an 11-week quarter
-# and about two weeks of setting up early, tokens die before the final project is in. 366 is the most
-# GitHub's link takes, and its default maximum for an organization's tokens.
+# and about two weeks of setting up early, tokens die before the final project is in. 110 is the
+# maximum cs193v-students allows, and GitHub's page answers a link that asks for more by falling back
+# to 30 days.
 shipped="$(env -u CS193V_TOKEN_DAYS bash "$SG" --dev-print-token-url \
            | sed -n 's/.*[?&]expires_in=\([0-9]*\)&.*/\1/p')"
 record "url:shipped-lifetime-days" "$shipped"
-if [ "${shipped:-0}" -ge 90 ] && [ "$shipped" -le 366 ]; then
-    pass "url:shipped-lifetime-outlasts-a-quarter"
+if [ "${shipped:-0}" -ge 90 ] && [ "$shipped" -le 110 ]; then
+    pass "url:shipped-lifetime-is-90-to-110-days"
 else
-    fail "url:shipped-lifetime-outlasts-a-quarter" "expires_in is '$shipped', wanted 90 to 366"
+    fail "url:shipped-lifetime-is-90-to-110-days" "expires_in is '$shipped', wanted 90 to 110"
 fi
 
 # THE SAME LIFETIME AS A DATE, for the by-hand steps: GitHub's page takes a day there, not a count.
