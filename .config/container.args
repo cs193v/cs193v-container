@@ -251,7 +251,7 @@
 #      Chrome, which is not installed") is gone — but the conclusion survives, for a better
 #      reason. Playwright puts --disable-dev-shm-usage in its own default chromium arguments,
 #      so the 64 MB /dev/shm that would otherwise crash a browser on a heavy page is never
-#      used as shared memory in the first place. Verified in playwright-core 1.62.1's default
+#      used as shared memory in the first place. Verified in playwright-core 1.66.1's default
 #      argument list, not inferred from the docs. Raising it would buy nothing measurable and
 #      would cost RAM on every student's machine.
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -3,17 +3,16 @@
 # Build:   ./cs193v --rebuild      (students and staff alike; wraps podman build)
 #
 # THIS FILE IS THE DISTRIBUTION. There is no registry and no published image: every
-# student builds this on their own machine at install time. That makes the pins below
-# load-bearing in a way they were not when a CI job baked one artifact for everyone —
-# see "Pinned inputs" underneath the ARGs.
+# student builds this on their own machine at install time. So whether an input is pinned decides
+# what each student gets, as it did not when a CI job baked one artifact for everyone — see
+# "Pinned inputs, and floating ones" below.
 #
 # LAYER ORDERING IS DELIBERATE, and it now serves a different purpose than it was written
 # for. It was written when students PULLED this image: podman cannot resume a partial layer
 # download, so putting the most volatile software last meant a dropped connection cost at
-# most one layer. Building locally, the same ordering buys BUILD-CACHE reuse — measured,
-# bumping CLAUDE_CODE_VERSION costs 89 s and 95 MB against 224 s and 728 MB cold. (The bump to
-# 2.1.303, #569, measured on an arm64 Mac rather than that x86-64 machine: 134 s and 142 MB
-# received by the podman VM, re-running steps 17-26 of 26, Claude Code and everything after it.)
+# most one layer. Building locally, the same ordering buys BUILD-CACHE reuse. Measured on x86-64
+# when Claude Code came from npm: 89 s and 95 MB for a new one, against 224 s and 728 MB cold. Since
+# #611, on an arm64 Mac, a new Claude Code is 18 s and 142 MB.
 # A killed build also resumes at the failed step, which is finer-grained than layer-level pull
 # resume ever was.
 #
@@ -61,22 +60,32 @@
 ####> Downloading the base image...
 FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914d4afc7a03
 
-# ─── Pinned inputs ─────────────────────────────────────────────────────────────
-# All of them are exact, and none may be `latest`. These used to be CI's job: the
-# published image was built once with explicit versions and every student pulled that one
-# artifact, so a floating ARG only meant CI drifted between runs. Now each student runs
-# this build themselves, and a floating ARG means TWO STUDENTS IN THE SAME LAB SECTION
-# GET DIFFERENT SOFTWARE. `00-release-gates.sh` §3 enforces it.
+# ─── Pinned inputs, and floating ones ──────────────────────────────────────────
+# Every student runs this build themselves, so an input that floats means TWO STUDENTS IN THE
+# SAME LAB SECTION CAN GET DIFFERENT SOFTWARE. So what each one does is a decision (#611):
 #
-# The rationale for each individual pin sits beside that pin, not here — see below.
+#   PINNED    the base image, Playwright (its version picks the browser, and has to match a
+#             project's own) and the Vercel CLI. `00-release-gates.sh` §3 enforces the last two.
+#   FLOATING  Codex and Claude Code, always the latest release. Claude Code and Codex's background
+#             server update themselves soon after a student first runs them, so a pin bought a stale
+#             first run and a second download, and would not hold a bad release back either.
+#   IN PART   Node, latest within a pinned major. gh, tldr and Ubuntu's own packages carry no
+#             version at all, as they never have.
+#
+# `latest` ALONE DOES NOT FLOAT. podman keys a RUN's cache on its text, so an unversioned install is
+# fetched once and then served from the cache for as long as nothing above it changes. That is
+# accepted for the third group: what matters is a student's first build, which is always cold. Codex
+# and Claude Code have an ADD of upstream's own version file ahead of the install, because podman
+# keys an ADD on the bytes it downloaded: the install re-runs when upstream moves and not
+# otherwise. The price is that a build now needs those two servers even when all else is cached.
 #
 # EACH VERSION ARG IS DECLARED IMMEDIATELY BEFORE THE LAYER THAT USES IT, not in a block up
-# here, and that placement is load-bearing rather than tidiness. MEASURED: with all four
-# declared here, bumping CLAUDE_CODE_VERSION re-ran 18 of 23 steps -- 250 s and 726 MB, no
-# cheaper than a cold build. buildah puts every in-scope build arg into each step's cache
-# key (you can see it in the step headers: `|5 CLAUDE_CODE_VERSION=... DEBIAN_FRONTEND=...`),
-# so an ARG declared at the top invalidates the cache for everything after it. The layer
-# ordering below cannot help, because the ARG fires before any of those layers do.
+# here, and that placement is load-bearing rather than tidiness. MEASURED when Claude Code had one
+# too: with all four declared here, bumping it re-ran 18 of 23 steps -- 250 s and 726 MB, no cheaper
+# than a cold build. buildah puts every in-scope build arg into each step's cache key (you can see
+# it in the step headers: `|2 DEBIAN_FRONTEND=... NODE_MAJOR=...`), so an ARG declared at the top
+# invalidates the cache for everything after it. The layer ordering below cannot help, because the
+# ARG fires before any of those layers do.
 #
 # Declared at the point of use, a bump invalidates only that layer onward, which is what the
 # ordering was designed to give. Moving one of these back up here silently costs a student
@@ -262,7 +271,7 @@ RUN set -eux; \
 #
 # apt-managed on purpose, so `apt upgrade` inside the container picks up Node security
 # fixes. A tarball unpacked into /usr/local cannot be updated by anything a student runs:
-# every CVE would need an image rebuild and a NODE_VERSION bump, and until that shipped
+# every CVE would need an image rebuild and a version bump, and until that shipped
 # there would be no way to patch it from inside.
 #
 # NodeSource rather than Ubuntu's own nodejs, because Ubuntu 26.04 carries node 22.22.1
@@ -276,9 +285,11 @@ RUN set -eux; \
 # makes it the quietest tampering path available. apt installs root-owned into /usr/bin and
 # /usr/lib/node_modules, which removes that by construction.
 #
-# The exact patch version is pinned for a reproducible build, but the package is
-# deliberately NOT apt-mark hold'd — holding it would re-create the problem the switch away
-# from the tarball was meant to solve.
+# THE MAJOR IS PINNED AND THE RELEASE FLOATS (#611). An exact pin sat at 24.18.1 through three
+# Node security releases, while a student's own `apt upgrade` would have taken them. 26 is the
+# active LTS until October 2027. npm is the one Node bundles, and nothing here installs another:
+# a second copy in ~/.local would win on PATH while `apt upgrade` updated the one nobody runs.
+# The package is NOT apt-mark hold'd, for the same reason it is apt's at all.
 #
 # The key is stored armored as .asc, which apt reads directly, so this needs no gnupg.
 #
@@ -294,25 +305,24 @@ RUN set -eux; \
 # debug-log path instead of printing an empty tree -- which is what a student got before the
 # installs moved here, and would get again on any prefix nothing had written to yet.
 #
-# THE PIN ITSELF is verified rather than assumed: NodeSource's nodistro suite retains the
-# whole 24.x patch history (24.0.0 onward as of this pin), so unlike a distro archive that
-# drops superseded packages, this exact-version pin does not expire out from under a student
-# who installs in week 6 -- which matters now that students build rather than pull. Re-check
-# with `apt-cache madison nodejs` before assuming it of a future major.
+# THE MAJOR IS CHECKED AFTER THE INSTALL because Ubuntu has a package of the same name. If
+# NodeSource's index does not arrive, `apt-get update` only warns and apt installs node 22.
 # ─────────────────────────────────────────────────────────────────────────────
 ####> Installing Node...
-ARG NODE_VERSION=24.18.1
+ARG NODE_MAJOR=26
 RUN set -eux; \
     install -d -m 0755 /etc/apt/keyrings; \
     curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
       -o /etc/apt/keyrings/nodesource.asc; \
     chmod go+r /etc/apt/keyrings/nodesource.asc; \
     printf 'deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_%s.x nodistro main\n' \
-      "${NODE_VERSION%%.*}" > /etc/apt/sources.list.d/nodesource.list; \
+      "${NODE_MAJOR}" > /etc/apt/sources.list.d/nodesource.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "nodejs=${NODE_VERSION}-1nodesource1"; \
+    apt-get install -y --no-install-recommends nodejs; \
     rm -rf /var/lib/apt/lists/*; \
-    test "$(node --version)" = "v${NODE_VERSION}"; \
+    case "$(node --version)" in v"${NODE_MAJOR}".*) ;; \
+      *) echo "FATAL: wanted Node ${NODE_MAJOR} from NodeSource, got $(node --version)" >&2; exit 1 ;; \
+    esac; \
     node --version; npm --version; \
     install -d -o student -g student -m 0755 /home/student/.local; \
     install -d -o student -g student -m 0755 /home/student/.local/bin; \
@@ -357,8 +367,8 @@ RUN set -eux; \
 #
 # PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is deliberately NOT set. The feature this replaces needed
 # PUPPETEER_SKIP_DOWNLOAD because puppeteer fetches a browser from its install hook;
-# playwright@1.62.1 declares no `scripts` at all, so `npm install -g` downloads nothing and
-# the guard would be cargo cult.
+# playwright declares no `scripts` at all (re-checked at 1.66.1), so `npm install -g` downloads
+# nothing and the guard would be cargo cult.
 #
 # `npm cache clean --force` in the same layer, for the reason spelled out on the Vercel
 # layer below -- as the STUDENT, since that is now whose cache gets written.
@@ -372,16 +382,16 @@ RUN set -eux; \
 # The binary is named by absolute path, not found on PATH: the ENV that puts
 # ~/.local/bin first is in layer 8, several layers below this, and `su` resets PATH anyway.
 # ─────────────────────────────────────────────────────────────────────────────
-# Pinned to an exact patch rather than the `1.62` range the devcontainer feature used, and
-# never `latest`: this version chooses the Chromium build, so a floating pin would quietly
-# change which browser every student gets.
+# Pinned to an exact patch and never `latest`: this version chooses the Chromium build, and a
+# project's own @playwright/test has to match it or download another. The staff README's "Before
+# each quarter" covers bumping it.
 #
 # 1.61.0 is a FLOOR, not a preference. Playwright's platform table gained `ubuntu26.04` in
 # 1.61.0; 1.60 and earlier resolve this base image to ubuntu24.04 and are unsupported on it.
 # Verified by grepping playwright-core's bundle: 0 hits in 1.58 and 1.60, 28 in 1.61 and
 # 1.62.1. The devcontainer this came from is on Ubuntu 24.04 and so never met this limit.
 ####> Installing Playwright...
-ARG PLAYWRIGHT_VERSION=1.62.1
+ARG PLAYWRIGHT_VERSION=1.66.1
 RUN set -eux; \
     su student -s /bin/sh -c "npm install -g 'playwright@${PLAYWRIGHT_VERSION}'"; \
     su student -s /bin/sh -c 'npm cache clean --force'; \
@@ -393,7 +403,7 @@ RUN set -eux; \
 # Layer 5 — the Chromium headless shell, and the proof that it works
 #
 # --only-shell: the headless shell is what playwright drives for a headless run anyway.
-# Measured at this revision, the shell is a 114 MB download and the full Chrome for Testing
+# Measured at 1.62.1, the shell is a 114 MB download and the full Chrome for Testing
 # build is another 184 MB on top of it — `playwright install chromium` fetches both. There is
 # no display in this container, so the headed browser those 184 MB buy could never be watched.
 #
@@ -411,11 +421,9 @@ RUN set -eux; \
 # executes, and playwright can actually drive it. A missing library shows up only in the
 # last one — the first two pass happily on an image whose Chromium cannot start.
 #
-# The `find` covers BOTH layouts deliberately. The feature globbed
-# chrome-headless-shell-linux*/chrome-headless-shell, which exists on x86-64 only: Chrome for
-# Testing has no linux-arm64 leg at all, so on arm64 playwright ships its own build and
-# unpacks it to chrome-linux/headless_shell. The glob finds nothing there, so it would have
-# failed the arm64 half of a multi-arch build with a message blaming provisioning.
+# The `find` covers BOTH layouts deliberately. Since 1.63 playwright downloads Chrome for Testing's
+# chrome-headless-shell on both architectures; until then arm64 got playwright's own build, as
+# chrome-linux/headless_shell. A glob for either alone has been wrong on one of them.
 #
 # The probe is written and deleted in THIS layer. Deleted in a later one, it would still ship.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -453,7 +461,7 @@ RUN set -eux; \
     /home/student/.local/bin/vercel --version
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Layer 6b — shell completion, `host` and bubblewrap, from Ubuntu
+# Layer 6b — shell completion, `host`, bubblewrap and zstd, from Ubuntu
 #
 # 6b BECAUSE IT WAS INSERTED AFTER RELEASE. Renumbering would have meant rewording every place that
 # cites layers 7 to 9 by number.
@@ -464,8 +472,8 @@ RUN set -eux; \
 # rebuild (224-242 s, ~728 MB), while one added here re-runs this layer and every step below it:
 # cf, Codex, Claude Code and the config and tldr steps. MEASURED as the rebuild an installed student
 # got when this layer arrived, before cf: 78 s, and ~257 MB received on the host's interface. It sits
-# ABOVE `ARG CODEX_VERSION` so that a Codex or Claude Code bump, the pins expected to move, never re-runs
-# an apt step; 10-static.sh's containerfile:no-apt-from-the-codex-arg-down holds that line. A
+# ABOVE layer 7's ADD so that a new Codex or Claude Code, which most builds will find, never re-runs an
+# apt step; 10-static.sh's containerfile:no-apt-from-the-codex-add-down holds that line. A
 # Vercel, Playwright or Node bump does re-run it, as it re-ran bubblewrap's apt step before. The
 # next time the FROM digest moves, every step re-runs anyway: fold this into layer 1 then.
 #
@@ -490,13 +498,18 @@ RUN set -eux; \
 #
 # bubblewrap is codex's, and it is here rather than beside codex for the rebuild-cost reason above.
 # See layer 7 for what it is for.
+#
+# zstd is for layer 8 (#611): with it on PATH, Anthropic's installer downloads Claude Code compressed.
+# MEASURED on arm64 at 2.1.358, 130 MB received instead of 353 MB. Without it the installer takes the
+# larger file and says nothing.
 # ─────────────────────────────────────────────────────────────────────────────
 ####> Installing command-line tools...
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends bash-completion bind9-host bubblewrap; \
+    apt-get install -y --no-install-recommends bash-completion bind9-host bubblewrap zstd; \
     rm -rf /var/lib/apt/lists/*; \
     bwrap --version; \
+    zstd --version; \
     host -V; \
     test -r /usr/share/bash-completion/bash_completion
 
@@ -533,44 +546,40 @@ RUN set -eux; \
 # At codex 0.163 on arm64: codex 385 MB (271 MB at 0.148 on the same machine), Claude Code 286 MB
 # (2.1.303).
 #
-# So the question is only which tool's bump is the cheap one. With codex ABOVE Claude Code, a
-# Claude Code bump re-runs ~310 MB and a codex bump ~695 MB (arm64, codex 0.163, Claude Code
+# So the question is only which tool's release is the cheap one. With codex ABOVE Claude Code, a
+# new Claude Code re-runs ~310 MB and a new codex ~695 MB (arm64, codex 0.163, Claude Code
 # 2.1.303); the other way round they would cost ~695 MB and ~410 MB. This order wins as long as
-# Claude Code is bumped at least ~0.74x as often as codex -- the ratio of their layers, 286/385; it
-# was 298/312, ~0.96x, at codex 0.148. The premise it was chosen on, "Claude Code is the pin that
-# moves", has no history behind it yet: both pins first moved in the same week (#569, #571).
-# 10-static.sh asserts the order.
+# Claude Code releases at least ~0.74x as often as codex, the ratio of their layers. Over the 90
+# days to 2026-12-29 npm had 64 stable Claude Codes and 30 codexes. 10-static.sh asserts the order.
 #
-# (Do not compare those layer sizes against the "89 s and 95 MB" for a CLAUDE_CODE_VERSION bump
-# at the top of this file: that figure is the DELTA podman reports for the bump, not the size of
-# the layer it rebuilds. Cold build of this recipe, measured on the development machine at codex
-# 0.148: 242 s, not re-measured since. The 0.148 -> 0.163 bump itself re-ran steps 15-26 in 151 s
-# on an arm64 development machine.)
+# (Those are layer sizes. The figures at the top of this file are what a build downloads.)
 #
 # THE npm PACKAGE IS A WRAPPER. `@openai/codex` is three files and 11 KB (13 KB at 0.163): a node
 # script that spawns a native binary out of a platform optionalDependency
-# (`@openai/codex-linux-x64` or `-linux-arm64`, aliased to this exact version, so pinning the
-# wrapper pins the binary too). Two consequences elsewhere in this repo: /proc reports the
-# INTERPRETER for a `#!/usr/bin/env node` script, which is why files/tmux/tabname.bash lists
-# `codex` (Claude Code's npm bin is a native ELF and needs no such help, though the list keeps
-# `claude` against a repackaging, #416); and the vendored tree carries its own `rg` off the
+# (`@openai/codex-linux-x64` or `-linux-arm64`, aliased to this exact version, so choosing the
+# wrapper's version chooses the binary's too). Two consequences elsewhere in this repo: /proc
+# reports the INTERPRETER for a `#!/usr/bin/env node` script, which is why files/tmux/tabname.bash
+# lists `codex`; and the vendored tree carries its own `rg` off the
 # student's PATH, so the "ripgrep is deliberately absent" decision in the staff README is
 # untouched. (It carried a `zsh` too, until 0.163 stopped bundling one.)
 #
-# INSTALLED AS THE STUDENT for the reason in layer 2, and codex makes the same demand Claude
-# Code does: the wrapper detects npm (it sets CODEX_MANAGED_BY_NPM=1) and its update advice is
+# INSTALLED AS THE STUDENT for the reason in layer 2: the wrapper detects npm (it sets CODEX_MANAGED_BY_NPM=1) and its update advice is
 # `npm install -g @openai/codex`, which writes whatever the STUDENT's prefix points at.
 # Installed as root it would land in nodesource's /usr prefix, invisible to `npm ls -g`, and an
 # update would put a SECOND copy in ~/.local that shadows this one on PATH -- the x86_64 package
 # is 309 MB at 0.148 and 430 MB at 0.163, per the npm registry. Issue #13.
 #
-# THE PIN COVERS THE CLI, NOT CODEX'S BACKGROUND SERVER. Since 0.157 the first interactive `codex`
-# copies this package into ~/.codex/packages/app-server-daemon -- the cs193v-codex volume, which
-# --rebuild keeps -- and that copy follows OpenAI's latest release on its own, hourly. Accepted on
-# purpose; the staff README's "Codex's background server" section has what it costs and why.
+# ALWAYS THE LATEST RELEASE (#611), through the ADD described at the top of this file. The install
+# names the version that file gave rather than asking npm for `latest` again, so the check below
+# compares against the same release even if another lands mid-build.
 #
-# THE VERSION CHECK RUNS AS THE STUDENT, unlike the vercel and claude checks in layers 6 and 8,
-# which run as root by absolute path. Two reasons: it is what proves the binary is
+# CODEX'S BACKGROUND SERVER FOLLOWS UPSTREAM ON ITS OWN. Since 0.157 the first interactive `codex`
+# copies this package into ~/.codex/packages/app-server-daemon -- the cs193v-codex volume, which
+# --rebuild keeps -- and that copy updates itself hourly. Accepted on purpose; the staff README's
+# "Codex's background server" section has what it costs and why.
+#
+# THE VERSION CHECK RUNS AS THE STUDENT, unlike the vercel check in layer 6, which runs as root by
+# absolute path. Two reasons: it is what proves the binary is
 # reachable and executable from the account that will actually run it (issue #71 asks for
 # exactly that), and running it as root would leave a stray /root/.codex in the image. Running
 # it as the student leaves a stray ~/.codex/tmp/ instead -- symlinks into this image's own copy
@@ -624,20 +633,16 @@ RUN set -eux; \
 #   * VALUES RETIRE. 0.149 removed `approval_policy = "untrusted"`, which the read-check above
 #     used as its control; setting it now makes doctor report "config could not be loaded".
 #
-# BUMPING THIS means more than the number. Rebuild and run `run-tests.sh --tier image -k
-# 50-image`: the codex:* doctor checks are the ones that watch upstream behaviour, and a retired
-# value or renamed key reddens them. Then the MANUAL.md checks nothing can automate -- the
-# reviewer escalation, the AGENTS.md questions, `codex login`, the wheel and copy rows of §7.11 --
-# through the interactive TUI, because `codex exec` never touches the background server students
-# use. Re-take the layer sizes above. A student with a seeded volume keeps whatever background
-# server it already holds; that is the accepted cost described above.
+# NOBODY BUMPS THIS ANY MORE, so nothing prompts the checks a bump used to. The staff README's
+# "Before each quarter" has them, for this and for Claude Code.
 # ─────────────────────────────────────────────────────────────────────────────
 ####> Installing Codex...
-ARG CODEX_VERSION=0.163.0
+ADD --chmod=0644 https://registry.npmjs.org/@openai/codex/latest /usr/local/share/cs193v/codex-release.json
 RUN set -eux; \
-    su student -s /bin/sh -c "npm install -g '@openai/codex@${CODEX_VERSION}'"; \
+    v="$(node -p 'require("/usr/local/share/cs193v/codex-release.json").version')"; \
+    su student -s /bin/sh -c "npm install -g '@openai/codex@$v'"; \
     su student -s /bin/sh -c 'npm cache clean --force'; \
-    su student -s /bin/sh -c '/home/student/.local/bin/codex --version' | grep -qF "${CODEX_VERSION}"; \
+    su student -s /bin/sh -c '/home/student/.local/bin/codex --version' | grep -qxF "codex-cli $v"; \
     rm -rf /home/student/.codex; \
     CODEX_BIN="$(find /home/student/.local/lib/node_modules/@openai -type f -name codex -perm -u+x | head -1)"; \
     test -n "$CODEX_BIN"; \
@@ -649,33 +654,44 @@ RUN set -eux; \
     test "$(od -An -t x1 -j 18 -N 2 -- "$CODEX_BIN" | tr -d ' \n')" = "$WANT_ELF"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Layer 8 — Claude Code.  MOST VOLATILE: keep it last so a version bump
+# Layer 8 — Claude Code.  MOST VOLATILE: keep it last so a new release
 # invalidates only this layer and the small config layer after it.
 # ─────────────────────────────────────────────────────────────────────────────
 #
-# Installed as the student for the reason in layer 2, and this is the layer where it matters
-# most: Claude Code's auto-updater is left enabled on purpose, it detects this as an
-# `npm-global` install, and its update path runs `npm install -g` with no `--prefix`. So it
-# writes wherever the STUDENT's prefix points. Installed here, that is the same directory the
-# image put it in and the update is genuinely in place; installed as root it was a different
-# directory, and the update quietly shadowed the image's copy via PATH. Issue #13.
+# FROM ANTHROPIC'S INSTALLER, NOT npm (#611). The npm package needs a postinstall script to put its
+# binary in place, and npm 12 does not run a dependency's install scripts, so once a student has
+# upgraded npm the package's next self-update leaves a `claude` that cannot start. The staff README
+# has the measurements and the workaround that was rejected.
 #
-# THE PIN is the one most often bumped, and its partner is /etc/claude-code/managed-settings.json.
-# The build only parses that file as JSON further down, and since 2.1.259 that parse is
-# load-bearing: a managed file that is not valid JSON stops `claude` from starting at all (measured:
-# 2.1.303 exits 1 naming the file, where 2.1.225 warned and ran without the policy). A field
-# the schema rejects is dropped instead, and on 2.1.225 one bad value under `permissions` dropped
-# the deny rules with it. That the installed version accepts every field is checked in the image
-# by 50-image.sh's `claude doctor` checks (#569), so a bump that breaks the pair goes red there.
-# The version check below is node's, against the whole line `claude --version` prints. Declared
-# here rather than at the top of the file so the bump does not invalidate the whole build -- see
-# the note beside DEBIAN_FRONTEND.
+# Installed as the student, because the updater is left enabled on purpose and runs as them. Each
+# version is one file in ~/.local/share/claude/versions, with ~/.local/bin/claude a symlink to the
+# current one; an update adds a file and moves the link, with no npm and no sudo.
+#
+# TO A FILE AND THEN RUN, not `curl | bash`: /bin/sh has no pipefail, so a failed download would be
+# an empty script that succeeds. The installer checks the binary against a published SHA-256.
+#
+# ALWAYS THE LATEST RELEASE, in codex's way: an ADD, then an install of the version it named.
+#
+# WHAT THE INSTALLER LEAVES IN THE HOME IS DELETED. ~/.claude is a volume's mount target, where a
+# file from the image is seeded once and never refreshed; ~/.claude.json is where the entrypoint
+# puts a symlink, and holds a user id and a machine id; ~/.cache/claude is scratch space. Measured:
+# `claude` still updates itself without them. 50-image.sh holds the first two absences.
+#
+# ITS PARTNER is /etc/claude-code/managed-settings.json. The build only parses that file as JSON
+# further down, and since 2.1.259 that parse is load-bearing: a managed file that is not valid JSON
+# stops `claude` from starting at all (measured: 2.1.303 exits 1 naming the file, where 2.1.225
+# warned and ran without the policy). A field the schema rejects is dropped instead, and on 2.1.225
+# one bad value under `permissions` dropped the deny rules with it. That the installed version
+# accepts every field is checked in the image by 50-image.sh's `claude doctor` checks (#569), so a
+# release that breaks the pair goes red there.
 ####> Installing Claude Code...
-ARG CLAUDE_CODE_VERSION=2.1.303
+ADD --chmod=0644 https://downloads.claude.ai/claude-code-releases/latest /usr/local/share/cs193v/claude-code-release
 RUN set -eux; \
-    su student -s /bin/sh -c "npm install -g '@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}'"; \
-    su student -s /bin/sh -c 'npm cache clean --force'; \
-    test "$(/home/student/.local/bin/claude --version)" = "${CLAUDE_CODE_VERSION} (Claude Code)"
+    v="$(cat /usr/local/share/cs193v/claude-code-release)"; \
+    curl -fsSL https://claude.ai/install.sh -o /tmp/claude-setup.sh; \
+    su student -s /bin/sh -c "bash /tmp/claude-setup.sh $v"; \
+    test "$(su student -s /bin/sh -c '/home/student/.local/bin/claude --version')" = "$v (Claude Code)"; \
+    rm -rf /tmp/claude-setup.sh /home/student/.claude /home/student/.claude.json /home/student/.cache/claude
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Layer 9 — course configuration

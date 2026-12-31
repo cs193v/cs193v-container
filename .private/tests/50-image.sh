@@ -1268,12 +1268,16 @@ assert_eq "absent:global-node-modules-root-owned" "root" \
 # Node must be apt-managed, so a student can pick up security fixes from inside.
 assert_ok "node:is-an-apt-package" \
           sh -c "$VT_RUN --rm --entrypoint sh '$TEST_IMAGE' -c 'dpkg -s nodejs >/dev/null'"
-record "node:apt-package-version" "$(R 'dpkg-query -Wf "\${Version}" nodejs')"
+node_pkg="$(R 'dpkg-query -Wf "\${Version}" nodejs')"
+record "node:apt-package-version" "$node_pkg"
+# NodeSource's build of the pinned major, not the older nodejs Ubuntu carries under the same name.
+assert_match "node:is-nodesource-s-pinned-major" "^$(recipe_arg NODE_MAJOR)\..*nodesource" "$node_pkg"
 assert_eq "node:not-apt-mark-held" "" "$(R 'apt-mark showhold' | do_tr -d ' \n')"
 assert_eq "absent:usr-local-lib-root-owned" "root" "$(R 'stat -c %U /usr/local/lib')"
 # ─── the student's global npm prefix  (issue #13) ──────────────────────────────
-# playwright, vercel, cf and Claude Code are installed AS THE STUDENT, into the student's own
-# npm prefix, so `npm ls -g` answers the question a student is actually asking.
+# playwright, vercel, cf and codex are installed AS THE STUDENT, into the student's own npm prefix,
+# so `npm ls -g` answers the question a student is actually asking. Claude Code used to be one of
+# them and comes from Anthropic's installer since #611; its own block is further down.
 #
 # They used to be installed as root. Root's prefix is nodesource's /usr and the student's is
 # ~/.local, and npm reads exactly one of them — so the three tools were invisible to
@@ -1290,22 +1294,23 @@ assert_ok "npm:ls-g-succeeds" \
 globals="$(R 'npm ls -g --depth=0')"
 record "npm-globals" "$(printf '%s' "$globals" | do_tr '\n' ' ')"
 # The whole name, up to its version: `cf` is short enough to turn up inside another package's.
-for pkg in "@anthropic-ai/claude-code" "@openai/codex" vercel cf playwright; do
+for pkg in "@openai/codex" vercel cf playwright; do
     assert_contains "npm:ls-g-lists-$pkg" " $pkg@" "$globals"
 done
+# An npm copy as well as the native one would be a second `claude` with an updater of its own.
+assert_not_contains "npm:ls-g-does-not-list-claude-code" "@anthropic-ai/" "$globals"
 
-# Student-owned, so `npm update -g` and Claude Code's own updater work in place rather than
-# writing a second copy somewhere else on PATH.
-assert_eq "npm:globals-are-student-owned" "student student student student student" \
-    "$(R 'stat -c %U /home/student/.local/lib/node_modules/@anthropic-ai/claude-code \
-                     /home/student/.local/lib/node_modules/@openai/codex \
+# Student-owned, so `npm update -g` works in place rather than writing a second copy somewhere
+# else on PATH.
+assert_eq "npm:globals-are-student-owned" "student student student student" \
+    "$(R 'stat -c %U /home/student/.local/lib/node_modules/@openai/codex \
                      /home/student/.local/lib/node_modules/vercel \
                      /home/student/.local/lib/node_modules/cf \
                      /home/student/.local/lib/node_modules/playwright' | do_tr '\n' ' ' | sed 's/ *$//')"
 # And the prefix must be writable with no sudo — that is what the whole arrangement buys.
 assert_ok "npm:student-prefix-is-writable-without-sudo" \
           sh -c "$VT_RUN --rm --network=none --entrypoint sh '$TEST_IMAGE' -c 'test -w /home/student/.local/lib/node_modules && test -w /home/student/.local/bin'"
-for cmd in claude codex vercel cf cloudflare playwright; do
+for cmd in codex vercel cf cloudflare playwright; do
     assert_eq "npm:$cmd-resolves-in-the-student-prefix" "/home/student/.local/bin/$cmd" \
               "$(R "command -v $cmd")"
 done
@@ -1527,15 +1532,15 @@ assert_ok "codex:runs-as-the-student-with-no-network" \
           sh -c "$VT_RUN --rm --network=none --entrypoint sh '$TEST_IMAGE' -c 'codex --version'"
 codex_version="$(R 'codex --version 2>&1' | head -1)"
 record    "codex:version" "$codex_version"
-# The pin took effect. Asserted rather than recorded: a floating version means two students in
-# one lab section get different software, which 00-release-gates.sh guards in the recipe and this
-# guards in the artifact.
+# WHAT IS INSTALLED IS WHAT THE BUILD LOOKED UP (#611). The version floats, so there is no pin to
+# compare against; the release file the build fetched is still in the image, and that is what the
+# install was told to use. A mismatch is a second copy winning on PATH, or a stale one.
 #
-# THE VERSION IS COMPARED WHOLE, AND A PIN THE SED CANNOT FIND IS A SENTINEL. This was
-# assert_contains, which passes on an empty needle, so a sed that found no ARG line made it green
-# having compared nothing; and a substring, so a pin of 0.14 passed on an installed 0.148.0 (#582).
-codex_want="$(sed -n 's/^ARG CODEX_VERSION=\(.*\)/\1/p' "$PRIVATE/Containerfile" | head -1)"
-assert_eq "codex:installed-version-matches-the-pin" "${codex_want:-NO-PIN-IN-CONTAINERFILE}" \
+# COMPARED WHOLE, AND A FILE THAT CANNOT BE READ IS A SENTINEL. As assert_contains this passed on
+# an empty needle, and 0.14 passed on an installed 0.148.0 (#582).
+codex_want="$(R 'node -p "require(\"/usr/local/share/cs193v/codex-release.json\").version"' \
+              | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "codex:installed-version-is-the-one-the-build-looked-up" "${codex_want:-NO-RELEASE-FILE-IN-IMAGE}" \
           "$(printf '%s\n' "$codex_version" | awk '{ print $NF }')"
 # NOTHING THE BUILD RAN IS LEFT IN ~/.codex. It is the cs193v-codex volume's mount target, and
 # podman copies an image's content into an EMPTY named volume on first mount -- so anything here
@@ -1685,11 +1690,25 @@ rm -rf "$codex_probe"
 # which the policy checks further down read too. Offline, because neither may need the internet.
 cc_shipped="$($VT_RUN --rm --network=none --entrypoint sh "$TEST_IMAGE" \
     -c 'claude --version 2>&1; timeout 60 claude doctor </dev/null 2>&1' 2>&1)"
-# The pin took effect (#569), for codex's reason above: this is a course about using Claude Code,
-# so two versions in one lab section is a skew in the subject being taught. Same shape as codex's.
-claude_want="$(sed -n 's/^ARG CLAUDE_CODE_VERSION=\(.*\)/\1/p' "$PRIVATE/Containerfile" | head -1)"
-assert_eq "claude:installed-version-matches-the-pin" "${claude_want:-NO-PIN-IN-CONTAINERFILE}" \
+# Same shape as codex's.
+claude_want="$(R 'cat /usr/local/share/cs193v/claude-code-release' | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "claude:installed-version-is-the-one-the-build-looked-up" "${claude_want:-NO-RELEASE-FILE-IN-IMAGE}" \
           "$(printf '%s\n' "$cc_shipped" | sed -n 1p | awk '{ print $1 }')"
+# WHERE IT LIVES. Anthropic's installer keeps each version under ~/.local/share/claude/versions and
+# points ~/.local/bin/claude at the current one; the updater writes the next beside it, so the
+# student has to own that directory.
+assert_eq "claude:command-is-the-native-install" \
+          "/home/student/.local/bin/claude -> /home/student/.local/share/claude/versions/$claude_want" \
+          "$(R 'c="$(command -v claude)"; echo "$c -> $(readlink -f "$c")"')"
+assert_eq "claude:versions-dir-is-student-owned" "student" \
+          "$(R 'stat -c %U /home/student/.local/share/claude/versions')"
+# NOTHING THE INSTALLER WROTE IS LEFT IN THE HOME. It creates ~/.claude and ~/.claude.json, the
+# second carrying a user id and a machine id. ~/.claude and ~/.claude-json are volumes' mount
+# targets, so a file left in either would be seeded once and never refreshed, and the entrypoint
+# makes ~/.claude.json a symlink into the second.
+assert_eq "img:claude-home-is-empty" "" "$(R 'find /home/student/.claude /home/student/.claude-json -mindepth 1')"
+assert_eq "img:no-claude-json-from-the-build" "absent" \
+          "$(R 'test -e /home/student/.claude.json && echo PRESENT || echo absent')"
 
 # ─── Claude Code policy, in /etc so a rebuild restores it ──────────────────────
 # Deliberately NOT under ~/.claude, which is a named volume: an image-provided file there
@@ -1728,7 +1747,7 @@ assert_eq "claude:policy-not-student-writable" "ok" \
 
 # THE INSTALLED CLAUDE CODE ACCEPTS THE POLICY, which until #569 nothing here could say: every
 # check above reads the file, and none asks the program that has to accept it. `claude doctor`
-# does, headless, offline and without a login -- measured on 2.1.225 and the current pin. It lists
+# does, headless, offline and without a login -- measured on 2.1.225 and 2.1.303. It lists
 # each field it threw away under "Invalid settings", naming the file and the field, and the stakes
 # are higher than the word suggests: on 2.1.225 one bad value under `permissions` dropped the
 # WHOLE block, deny rules included.
@@ -1756,10 +1775,11 @@ assert_contains "claude:doctor-names-the-field-it-dropped" "tui:" "$(cc_invalid_
 rm -rf "$cc_probe"
 assert_eq "claude:doctor-finds-no-invalid-managed-fields" "NO-INVALID-MANAGED-ENTRIES" \
     "$(cc_invalid_managed "$cc_shipped")"
-# The install method the auto-updater keys on (#13): npm-global is what makes it run `npm install
-# -g` into the student's own prefix, which is what the managed policy's autoUpdatesChannel note
-# rests on. Read from the same doctor, so a repackaging that changes it is a red here.
-assert_contains "claude:doctor-sees-an-npm-global-install" "Running: npm-global" "$cc_shipped"
+# The install method the auto-updater keys on (#13, #611): native is what makes it download the next
+# version itself rather than run `npm install -g`, which under npm 12 leaves a `claude` that cannot
+# start. Read from the same doctor, so a repackaging that changes it is a red here.
+assert_contains "claude:doctor-sees-a-native-install" "Running: native" "$cc_shipped"
+assert_contains "claude:auto-updates-are-on" "Auto-updates: enabled" "$cc_shipped"
 
 # ─── the two halves of #77 ──────────────────────────────────────────────────────
 # The renderer, read out of the file the image actually ships rather than out of the repo copy

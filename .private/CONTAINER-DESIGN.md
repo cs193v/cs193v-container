@@ -514,10 +514,11 @@ that *sound* protective actually are.
   signal, and the recovery is Ctrl-Q, which nobody knows. That is turned off here.
 - **No `man` pages** (the base image strips them). `tldr <command>` instead — and typing
   `man git` tells you so and names the `tldr` page to try, rather than failing obscurely.
-- **`claude`, `codex`, `vercel`, `cf` and `playwright` are ordinary global npm packages**,
-  installed in your own prefix rather than system-wide — so `npm ls -g` lists them,
-  `npm update -g` works, and `npm install -g <anything>` needs no `sudo`. Claude Code keeps itself
-  up to date this way.
+- **`codex`, `vercel`, `cf` and `playwright` are ordinary global npm packages**, installed in your
+  own prefix rather than system-wide — so `npm ls -g` lists them, `npm update -g` works, and
+  `npm install -g <anything>` needs no `sudo`.
+- **`claude` comes from Anthropic's own installer**, not from npm, so `npm ls -g` does not list it.
+  It lives in your home directory and keeps itself up to date.
 - **Python has an interpreter and `pip`, and no libraries.** Nothing beyond the standard library
   is preinstalled, and `pip3 install pandas` — or anything else — works with **no `sudo` and no
   flags**. It installs into `~/.local`, your own directory, the same place the npm packages above

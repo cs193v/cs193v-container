@@ -240,8 +240,9 @@ assert_fail "missing:reports-an-error" "$REPO/cs193v" --dev-steps "$WORK/does-no
 #
 # A LITERAL ON PURPOSE, unlike the forward counts #46 derived: deriving this from the same parse
 # it is checking would assert nothing at all. It is a canary -- add a layer and the number moves,
-# so you are made to look. A tool with a pin moves it by TWO, as Codex and cf (#609) did, because
-# `ARG` is an instruction in its own right and takes a step of its own beside the `RUN`.
+# so you are made to look. A tool moves it by TWO, as Codex and cf (#609) did, because the
+# instruction ahead of its `RUN`, an `ARG` for a pin or an `ADD` for a float (#611), takes a step of
+# its own.
 assert_eq "real:parses-every-instruction" "27" "$(count "$PRIVATE/Containerfile")"
 assert_match "real:first-step-is-the-base-image" \
              '^1	Downloading the base image\.\.\.	FROM ubuntu:' "$(steps "$PRIVATE/Containerfile")"

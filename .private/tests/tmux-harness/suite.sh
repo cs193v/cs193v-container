@@ -530,10 +530,9 @@ hx_until 'probe_name' bash 8
 #
 # In the prototype this was an informational skip: a `#!/usr/bin/env node` script is reported
 # by /proc as `node`, but that machine's `claude` happened to be a native binary so nothing
-# was actually broken. That is still true of this image: `npm install -g` lands a native ELF
-# (`bin/claude.exe`), which /proc reports as `claude` (#416). The script case is the one a
-# repackaging back to a node shim would bring, and `node` would then be the label on most tabs in
-# the course -- so it is kept, as insurance rather than as the real case.
+# was actually broken. That is still true of this image (#416; tabname.bash has the details). The
+# script case is the one a repackaging back to a node shim would bring, and `node` would then be the
+# label on most tabs in the course -- so it is kept, as insurance rather than as the real case.
 #
 # `claude-npm` is deliberately NOT on the tab-label list, so it still demonstrates the raw
 # behaviour -- and that is the point: the label is wrong exactly until a name is listed,
@@ -1823,9 +1822,8 @@ if hx_wait "$S2" '\+ NEW TAB' 12; then
   hx_until 'probe_wincount2' "$((c0 - 1))" 8
 
   # FORK: `claude` IS on the list now, so it can no longer stand in for "a command the hook
-  # ignores". It is on the list as insurance (#416): the image's claude is
-  # ~/.local/bin/claude, linked to the npm package's native `bin/claude.exe`, and /proc reports it
-  # as `claude` with no help from the hook. A repackaging back to a `#!/usr/bin/env node` shim
+  # ignores". It is on the list as insurance (#416): the image's claude is a native ELF, and /proc
+  # reports it as `claude` with no help from the hook. A repackaging back to a `#!/usr/bin/env node` shim
   # would make /proc report the INTERPRETER, and every Claude Code tab in the course would read
   # `node`. What would notice that repackaging is the ELF check in "the no-real-claude note
   # recognises the image's own claude", not this fixture.
@@ -1861,8 +1859,8 @@ it2 kill-server 2>/dev/null
 hx_stop "$S2"
 
 # THE NOTE hx_assert_no_real_claude PRINTS IS ONLY AS GOOD AS ITS LIST OF INSTALL LAYOUTS (#201).
-# The list missed the one this image ships -- `npm install -g`, which neither of its first two
-# patterns described -- so the note could never fire, and nothing said so. Ask it about the
+# The list missed the one this image shipped then -- `npm install -g`, which neither of its first
+# two patterns described -- so the note could never fire, and nothing said so. Ask it about the
 # claude this image really installs. Outside the hooked session's `if`, so a session that failed
 # to start does not take this check with it.
 #

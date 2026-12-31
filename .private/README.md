@@ -114,18 +114,18 @@ because "just publish it to ghcr" is the obvious first suggestion anyone will ma
 
 What it costs, so nobody rediscovers it the hard way:
 
-* **The pins in the Containerfile are now load-bearing.** A floating `ARG` used to mean CI
-  drifted between runs while one artifact still reached everybody; now it means two
-  students get different software. `00-release-gates.sh` §3 enforces every one of them.
+* **Whether an input is pinned now decides what a student gets.** A floating `ARG` used to mean
+  CI drifted between runs while one artifact still reached everybody; now it means two
+  students can get different software. Codex, Claude Code and Node's release within its major
+  float anyway, on purpose — see "What floats and what is pinned" below. `00-release-gates.sh`
+  §3 holds the pins.
 * **The build's hard assertions now fail on students, not on CI.** Nine steps fail the
   build rather than ship a degraded image — the `tldr --update` page-count floor is the
   sharpest. They are kept (a student with no `tldr` and no `man` has no help at all and
   would never know), and `build_image` retries three times instead, which is cheap because
   podman keeps every completed layer.
-* **Upstream rot lands on students.** Nothing runs this build on a schedule. `NODE_VERSION`
-  is an exact apt version and survives only because NodeSource's nodistro suite retains the
-  whole 24.x patch history — verified with `apt-cache madison nodejs`, not assumed. Re-check
-  that before trusting the same of a future major.
+* **Upstream rot lands on students.** Nothing runs this build on a schedule, so a bad Codex or
+  Claude Code release is met first by whoever installs that day. Accepted (#611).
 * **The pull path is gone rather than dormant.** `IMAGE=` in `container.args`, the
   `--update` verb and its pull branch, `CS193V_IMAGE` and `OVERRIDE_IMAGE` were all removed
   outright. Keeping an untested override cost more than it saved: the stale-recipe check only
@@ -1316,7 +1316,7 @@ is left is a seconds-wide TOCTOU with nothing measured behind it. `65-tmux.sh`'s
 real `ssh` has a `podman exec` ProxyCommand against fake podman and never connects, and `shim_new`
 gives the launcher a `TMPDIR` under `$SHIM`.
 
-One gotcha when you bump `PLAYWRIGHT_VERSION`: the browser lives in the `cs193v-playwright`
+One gotcha after `PLAYWRIGHT_VERSION` is bumped: the browser lives in the `cs193v-playwright`
 volume, and podman seeds a volume from the image only while the volume is EMPTY. So a
 rebuilt image does not refresh a volume you already have. Drop it first:
 
@@ -1324,13 +1324,15 @@ rebuilt image does not refresh a volume you already have. Drop it first:
 podman volume rm cs193v-$CS193V_INSTANCE-playwright
 ```
 
-Nothing is lost — the image re-seeds it on the next create. A student never hits this,
-because their first container is also their first volume.
+Nothing is lost — the image re-seeds it on the next create. A new student never hits this,
+because their first container is also their first volume. Anyone who had one before the bump
+does, and `playwright install chromium` or `--rebuild --logout` is their way out, which is why
+the bump belongs between quarters.
 
 The `cs193v-codex` volume has the opposite problem: it holds Codex's background server, which
 follows OpenAI's latest release on its own and survives `--rebuild` (see "Codex's background
-server" below). To test a Codex bump against the pinned build rather than whatever that server
-updated itself to, clear it first — `rm -rf ~/.codex/packages` inside the container, or drop the
+server" below). To test the Codex in the image rather than whatever that server updated itself to,
+clear it first — `rm -rf ~/.codex/packages` inside the container, or drop the
 volume, which also logs Codex out.
 
 The test suite honours `CS193V_INSTANCE` too, so `run-tests.sh` exercises your instance
@@ -1423,9 +1425,11 @@ build, including a rebuild of byte-identical input, so an image ID says "rebuilt
 
 Two properties worth knowing:
 
-* **A version bump is cheap for students — but only because of where the `ARG` sits.**
-  Measured: bumping `CLAUDE_CODE_VERSION` costs **89 s and 95 MB**, with podman's cache
-  holding through the vercel layer and only the last ten steps re-running.
+* **A new version is cheap for students — but only because of where the `ARG` sits.**
+  Measured when Claude Code came from npm: a new one cost **89 s and 95 MB**, with podman's cache
+  holding through the vercel layer and only the last ten steps re-running. Since #611 it is 18 s and
+  142 MB on an arm64 Mac, and most rebuilds pay it, because Claude Code releases several times a
+  week. A new Codex re-runs both.
 
   That is a fix, not a property that came for free. With the version `ARG`s declared in a
   block at the top of the Containerfile — the obvious, tidy arrangement — the same bump
@@ -1440,9 +1444,22 @@ Two properties worth knowing:
   follows. It self-corrects on the first rebuild.
 
 Rollback is `git revert` on the Containerfile. There is no dated-tag safety net any more:
-`git` is the only history, so a bad pin is recoverable only by reverting the commit.
+`git` is the only history, so a bad pin is recoverable only by reverting the commit. A bad Codex or
+Claude Code release has no rollback here: the image takes the latest, and upstream's next one fixes it.
 
 ## Before students arrive
+
+**Before each quarter** (#611). Codex, Claude Code and Node move without anybody bumping them, so
+nothing else prompts these:
+
+1. Bump `PLAYWRIGHT_VERSION`, and drop your own browser volume (the gotcha above).
+2. `./cs193v --rebuild --no-cache`. A plain `--rebuild` of an unmoved recipe keeps the old versions.
+3. `run-tests.sh --tier image -k 50-image`. Its `codex doctor` and `claude doctor` checks are what
+   notice a setting that upstream renamed or retired.
+4. By hand, from `tests/MANUAL.md`: "Claude Code updates itself", "Codex's approval reviewer",
+   "Codex's background server", §8.1's `codex login`, §A.11's question for codex, and §7.11's wheel
+   and copy rows. Ask in the interactive `codex` too, because `codex exec` never touches the
+   background server.
 
 **§A is now a test suite.** Run it rather than pasting shell:
 
@@ -1768,9 +1785,10 @@ policy and a test that a crafted SVG cannot read a file.
 **No longer on this list: a browser.** "puppeteer and Chrome" was rejected and that decision
 is now reversed — the course's test harnesses are browser tests, so `npm test` needs one. It
 is Playwright with a Chromium *headless shell*, not puppeteer with Chrome, and the difference
-is not cosmetic: Chrome for Testing publishes no linux-arm64 build at all, so the puppeteer
-route downloads an x86-64 binary onto an Apple Silicon machine and installs it happily
-(puppeteer#7740). Playwright ships its own arm64 build. The image checks the ELF
+was not cosmetic: Chrome for Testing published no linux-arm64 build at the time, so the puppeteer
+route downloaded an x86-64 binary onto an Apple Silicon machine and installed it happily
+(puppeteer#7740), where Playwright shipped its own arm64 build. (It has used Chrome for Testing on
+both since 1.63.) The image checks the ELF
 `e_machine` of what it got and takes a screenshot at build time, so a wrong-architecture or
 unlaunchable browser fails the build instead of the student.
 
@@ -2598,10 +2616,9 @@ is a real cost of not having it:
 - **It works offline.** Measured on a bare floor with `--network=none`: name-resolution failure and
   `No matching distribution found for pandas`. Everything else here is deliberately offline-capable
   — tldr's page cache is baked for this reason, Chromium is in the image, the npm globals are baked.
-- **It pins one version for everybody.** This is the Containerfile's own red line ("TWO STUDENTS IN
-  THE SAME LAB SECTION GET DIFFERENT SOFTWARE"), enforced by `00-release-gates.sh` §3 for every
-  other input. An unpinned `pip install pandas` in week 6 walks straight into it, and a student's
-  bug report stops being reproducible.
+- **It pins one version for everybody.** The Containerfile pins what does not update itself, so that
+  two students in one lab section have the same thing. An unpinned `pip install pandas` in week 6
+  walks straight into it, and a student's bug report stops being reproducible.
 
 **Revisit when Python analysis becomes graded work**, which is the case where uniformity stops being
 a nicety. The menu, measured in the student's user site so it is re-decidable without re-measuring:
@@ -2620,9 +2637,43 @@ a notebook binds is forwarded as soon as it is listening.
 **Where the layer goes if it comes back:** between the Vercel layer and the Claude Code layer,
 installed as `su student -s /bin/sh -c "pip3 install --user --no-cache-dir ..."` with `==` pins. That
 is the only slot that gets both halves of the cache contract — a library bump does not re-run
-Playwright and Chromium (224 s), and a `CLAUDE_CODE_VERSION` bump, the pin most often touched, does
+Playwright and Chromium (224 s), and a new Claude Code, the thing that moves most often, does
 not re-run the libraries. `--no-cache-dir` matters: pip's cache is 56 MB and would otherwise ship in
 the layer, the same reason `npm cache clean --force` runs in-layer two steps up.
+
+### ~~What floats and what is pinned~~ — decided (issue #611)
+
+**Codex and Claude Code install at their latest release; Node at the latest 26.x; Playwright, the
+Vercel CLI and the base image stay pinned.** Every version used to be exact. For the two agents that
+bought little: Claude Code and Codex's background server update themselves soon after a student
+first runs them, so each bump saved nobody anything and the first session was a stale one.
+
+How it works, and what was turned down:
+
+- **`latest` in a `RUN` is not enough.** podman caches it by its text. `gh` has no pin, and an image
+  built while 2.108.0 was current still had 2.102.0. Each agent therefore has an `ADD` of
+  upstream's version file first, which podman keys on the bytes it downloads. Measured: a rebuild
+  with nothing new upstream is all cache, 2 s. Node, `gh` and `tldr` have no such `ADD`: they sit
+  high enough that a new Node would re-run nearly everything, and a first build is always cold.
+- **Holding a release back: rejected.** An exact version in the recipe decides only what the image
+  starts with. Claude Code went from 2.1.357 to 2.1.358 by itself in 22 s, and its installer fetches
+  the latest release and runs it even when asked for an older one. If a release is too broken to
+  install, builds fail until upstream fixes it or the recipe works around it.
+- **`--rebuild` with an unmoved recipe still does not look for new versions.** It recreates from the
+  image it has, in two seconds and with no network, and that is worth more.
+- **Claude Code from npm: rejected.** npm 12 does not run a dependency's install scripts, and the
+  npm package needs its own to put the binary in place. In this image, `npm install -g npm@latest`
+  followed by opening `claude` left it unable to start 26 s later, once its updater had run. Every
+  version tried did it (2.1.303 to 2.1.357). Anthropic's installer does not involve npm, and the
+  same test passes.
+- **`allow-scripts` in `~/.npmrc`: rejected.** It fixes the above, and on npm 11.21.3 makes
+  `npm install` fail with `EALLOWSCRIPTS` when pnpm or Yarn 1 runs a script that calls it.
+- **`npm@latest`: rejected.** It would cross majors unannounced, and it would be a second copy in
+  `~/.local` that wins on `PATH` while `apt upgrade` updates the one in `/usr`.
+- **Vercel stays pinned, and not only from habit.** It does not update itself by default, so its pin
+  holds. It also keeps changing how it offers its agent plugin (#528, still open: 58.8.0 has the
+  prompt too).
+- **Playwright stays pinned** because a project's `@playwright/test` has to match it.
 
 ### ~~Claude Code's starting permission mode~~ — decided (issue #526)
 
@@ -2729,8 +2780,8 @@ at 0.163 on arm64 unless it says otherwise:
   `codex doctor` never use it.
 - **That copy updates itself.** It is written with an `auto-update-version` marker, so its updater
   runs `https://chatgpt.com/codex/install.sh` with `CODEX_RELEASE=latest` five minutes after it
-  starts and hourly after that (`app-server-daemon/src/update_loop.rs`). The pin therefore governs
-  the CLI and the TUI, not the code that runs a student's commands.
+  starts and hourly after that (`app-server-daemon/src/update_loop.rs`). The version in the image
+  therefore governs the CLI and the TUI, not the code that runs a student's commands.
 - **`--rebuild` does not reset it.** It is in the `cs193v-codex` volume, so it is the one exception
   to "`--rebuild` restores exactly the image" — CONTAINER-DESIGN.md says so — and the second to the
   no-package-caches rule in `container.args`. `--rebuild --logout` clears it with the logins.
