@@ -203,29 +203,23 @@ carve_func() {                        # carve_func FILE NAME DEST -> 0 if DEST g
 # EXACTLY ONE QUOTED, NON-EMPTY DECLARATION, or the answer is the checker sentinel rather than a
 # value, so the assertion that reads it fails and says why (assert.sh's _checker_ok) -- which a
 # helper that failed by itself could not do, since every caller reads it through `$( )`.
-setting_of() {                        # setting_of NAME [FILE] -> the value, or the sentinel
-    local f="${2:-$PRIVATE/course-install.sh}" n v
-    n="$(grep -c "^$1=" "$f" 2>/dev/null)"
-    v="$(sed -n "s/^$1=\"\([^\"]*\)\".*/\1/p" "$f" 2>/dev/null)"
+_declared_once() {                    # _declared_once FILE NAME VALUE-RE, whose \(group\) is the value
+    local n v
+    n="$(grep -c "^$2=" "$1" 2>/dev/null)"
+    v="$(sed -n "s/^$2=$3/\1/p" "$1" 2>/dev/null)"
     if [ "${n:-0}" != 1 ] || [ -z "$v" ]; then
         printf '%s (%s is declared %s times in %s, value "%s")\n' \
-               "$CHECKER_DIED" "$1" "${n:-0}" "$f" "$v"
+               "$CHECKER_DIED" "$2" "${n:-0}" "$1" "$v"
         return 0
     fi
     printf '%s\n' "$v"
 }
-
-# The same rule for a Containerfile ARG, whose value is not quoted.
+setting_of() {                        # setting_of NAME [FILE] -> the value, or the sentinel
+    _declared_once "${2:-$PRIVATE/course-install.sh}" "$1" '"\([^"]*\)".*'
+}
+# A Containerfile ARG, whose value is not quoted.
 recipe_arg() {                        # recipe_arg NAME -> the ARG's default, or the sentinel
-    local f="$PRIVATE/Containerfile" n v
-    n="$(grep -c "^ARG $1=" "$f" 2>/dev/null)"
-    v="$(sed -n "s/^ARG $1=\(.*\)/\1/p" "$f" 2>/dev/null)"
-    if [ "${n:-0}" != 1 ] || [ -z "$v" ]; then
-        printf '%s (ARG %s is declared %s times in %s, value "%s")\n' \
-               "$CHECKER_DIED" "$1" "${n:-0}" "$f" "$v"
-        return 0
-    fi
-    printf '%s\n' "$v"
+    _declared_once "$PRIVATE/Containerfile" "ARG $1" '\(.*\)'
 }
 
 # ─── the launcher's own words ──────────────────────────────────────────────────

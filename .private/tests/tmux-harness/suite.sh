@@ -1823,8 +1823,8 @@ if hx_wait "$S2" '\+ NEW TAB' 12; then
 
   # FORK: `claude` IS on the list now, so it can no longer stand in for "a command the hook
   # ignores". It is on the list as insurance (#416): the image's claude is a native ELF, and /proc
-  # reports it as `claude` with no help from the hook. A repackaging back to a `#!/usr/bin/env node` shim
-  # would make /proc report the INTERPRETER, and every Claude Code tab in the course would read
+  # reports it as `claude` with no help from the hook. A repackaging back to a `#!/usr/bin/env node`
+  # shim would make /proc report the INTERPRETER, and every Claude Code tab in the course would read
   # `node`. What would notice that repackaging is the ELF check in "the no-real-claude note
   # recognises the image's own claude", not this fixture.
   #

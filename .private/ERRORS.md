@@ -404,7 +404,8 @@ Two consequences, one of them worse than reported:
 
 The fix moves the prefix setup into layer 2, beside Node, and runs all three
 `npm install -g` calls under `su student`. `npm ls -g` now lists playwright, vercel and
-Claude Code; an update rewrites the same directory instead of shadowing another one.
+Claude Code; an update rewrites the same directory instead of shadowing another one. (Since #611
+Claude Code comes from Anthropic's installer instead.)
 
 What the fix does **not** change: an update still writes ~283 MB into the container's
 writable layer, because overlayfs copies a file up in full when it is modified. That cost is
@@ -645,7 +646,7 @@ So the image is now built on each student's machine, and B5's four blanks resolv
 |---|---|
 | `.github/workflows/build.yml` | **Gone.** No registry, so no multi-arch build to run, no digest to print, and no token to hold. |
 | `IMAGE=` | **Gone.** It was kept for a while as an optional override that still pulled, then removed outright along with `CS193V_IMAGE`, `OVERRIDE_IMAGE` and `--update`'s pull branch. An override nothing exercised was not free: the stale-recipe check ran only when the resolved image equalled the locally built tag, so any value in any of them turned rebuild prompts off silently while `doctor` still said `STALE`. |
-| `latest` build args | **Filled, and now enforced harder than CI would have.** A floating `ARG` used to mean CI drifted between runs while one artifact still reached everybody. It now means two students get different software, so `00-release-gates.sh` §3 pins `VERCEL_VERSION`, `CLAUDE_CODE_VERSION` and `PLAYWRIGHT_VERSION`, and the base image is digest-pinned as well. (#611 later floated Claude Code and Codex on purpose, and Node within its major; the staff README has why.) |
+| `latest` build args | **Filled, and now enforced harder than CI would have.** A floating `ARG` used to mean CI drifted between runs while one artifact still reached everybody. It now means two students get different software, so `00-release-gates.sh` §3 pins `VERCEL_VERSION`, `CLAUDE_CODE_VERSION` and `PLAYWRIGHT_VERSION`, and the base image is digest-pinned as well. (#611 later floated some of these on purpose; the staff README has which and why.) |
 | `REPO_OWNER` | **Still open.** Unchanged by any of this. |
 
 What the change costs, recorded so it is not rediscovered:
@@ -656,12 +657,11 @@ What the change costs, recorded so it is not rediscovered:
   no `tldr` and no `man` has no command-line help at all and would never know; `build_image`
   retries three times instead, which is cheap because podman keeps completed layers. The
   retry lives in the launcher, not the installer, so the red STOP box appears at most once.
-* **Upstream rot is now a ten-week runtime dependency.** (Node's exact pin went in #611.)
-  `nodejs=24.18.1-1nodesource1` is an
-  exact apt version, and the pin survives only because NodeSource's nodistro suite retains
-  the whole 24.x patch history back to 24.0.0 — checked with `apt-cache madison nodejs` and
-  by `HEAD`-ing both arch `.deb`s, not assumed. A distro archive that drops superseded
-  packages would have made this pin expire mid-quarter, for every new install at once.
+* **Upstream rot is now a ten-week runtime dependency.** (Until #611, which dropped Node's exact pin.)
+  `nodejs=24.18.1-1nodesource1` is an exact apt version, and the pin survives only because
+  NodeSource's nodistro suite retains the whole 24.x patch history back to 24.0.0 — checked with
+  `apt-cache madison nodejs` and by `HEAD`-ing both arch `.deb`s, not assumed. A distro archive that
+  drops superseded packages would have made this pin expire mid-quarter, for every new install at once.
 * **`cs193v.buildhash` replaces the digest as the staleness signal**, and it had to: podman
   mints a new image ID on every build, including a rebuild of identical input, so an image
   ID distinguishes "rebuilt" from "not rebuilt" but never "current" from "out of date".

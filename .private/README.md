@@ -116,16 +116,15 @@ What it costs, so nobody rediscovers it the hard way:
 
 * **Whether an input is pinned now decides what a student gets.** A floating `ARG` used to mean
   CI drifted between runs while one artifact still reached everybody; now it means two
-  students can get different software. Codex, Claude Code, cf and Node's release within its major
-  float anyway, on purpose — see "What floats and what is pinned" below. `00-release-gates.sh`
-  §3 holds the pins.
+  students can get different software. Some float anyway, on purpose — see "What floats
+  and what is pinned" below.
 * **The build's hard assertions now fail on students, not on CI.** Nine steps fail the
   build rather than ship a degraded image — the `tldr --update` page-count floor is the
   sharpest. They are kept (a student with no `tldr` and no `man` has no help at all and
   would never know), and `build_image` retries three times instead, which is cheap because
   podman keeps every completed layer.
-* **Upstream rot lands on students.** Nothing runs this build on a schedule, so a bad Codex,
-  Claude Code or cf release is met first by whoever installs that day. Accepted (#611).
+* **Upstream rot lands on students.** Nothing runs this build on a schedule, so a bad release of
+  something that floats is met first by whoever installs that day.
 * **The pull path is gone rather than dormant.** `IMAGE=` in `container.args`, the
   `--update` verb and its pull branch, `CS193V_IMAGE` and `OVERRIDE_IMAGE` were all removed
   outright. Keeping an untested override cost more than it saved: the stale-recipe check only
@@ -1425,27 +1424,25 @@ build, including a rebuild of byte-identical input, so an image ID says "rebuilt
 
 Two properties worth knowing:
 
-* **A new version is cheap for students — but only because of where the `ARG` sits.**
-  Measured when Claude Code came from npm: a new one cost **89 s and 95 MB**, with podman's cache
-  holding through the vercel layer and only the last ten steps re-running. Since #611 it is 18 s and
-  142 MB on an arm64 Mac, and most rebuilds pay it, because Claude Code releases several times a
-  week. A new Codex re-runs both, and a new cf all three.
+* **A new version is cheap for students — but only because of where it breaks the cache.**
+  A new Claude Code costs **18 s and 142 MB** on an arm64 Mac (from npm, before #611, it was 89 s and
+  95 MB on x86-64), and most rebuilds pay it, because it releases several times a week. A new Codex
+  re-runs both, and a new cf all three.
 
   That is a fix, not a property that came for free. With the version `ARG`s declared in a
-  block at the top of the Containerfile — the obvious, tidy arrangement — the same bump
+  block at the top of the Containerfile — the obvious, tidy arrangement — a new Claude Code
   cost **250 s and 726 MB, re-running 18 of 23 steps**, i.e. nothing at all was saved.
   buildah folds every in-scope build arg into each step's cache key, so a top-level `ARG`
   invalidates everything after it and the layer ordering never gets a chance to help. Each
-  version `ARG` is therefore declared immediately above the layer that uses it. **Moving one
-  back to the top would silently cost every student a full rebuild for a one-line bump**,
-  and no test would fail.
+  version `ARG` still there is therefore declared immediately above the layer that uses it, and
+  `10-static.sh` fails if one moves back up.
 * **An unlabelled image never nags.** An image built before the label existed has none,
   and the check treats unknown as "don't prompt" — the same rule the confighash check
   follows. It self-corrects on the first rebuild.
 
 Rollback is `git revert` on the Containerfile. There is no dated-tag safety net any more:
-`git` is the only history, so a bad pin is recoverable only by reverting the commit. A bad Codex,
-Claude Code or cf release has no rollback here: the image takes the latest, and upstream's next one fixes it.
+`git` is the only history, so a bad pin is recoverable only by reverting the commit. What floats has
+no rollback here; see "What floats and what is pinned".
 
 ## Before students arrive
 
@@ -1453,7 +1450,8 @@ Claude Code or cf release has no rollback here: the image takes the latest, and 
 nothing else prompts these:
 
 1. Bump `PLAYWRIGHT_VERSION`, and drop your own browser volume (the gotcha above).
-2. `./cs193v --rebuild --no-cache`. A plain `--rebuild` of an unmoved recipe keeps the old versions.
+2. `./cs193v --rebuild --no-cache`. A plain `--rebuild` of an unmoved recipe keeps the old versions,
+   and Node and `gh` would come from the cache even in a moved one.
 3. `run-tests.sh --tier image -k 50-image`. Its `codex doctor` and `claude doctor` checks are what
    notice a setting that upstream renamed or retired.
 4. By hand, from `tests/MANUAL.md`: "Claude Code updates itself", "Codex's approval reviewer",
@@ -2616,9 +2614,8 @@ is a real cost of not having it:
 - **It works offline.** Measured on a bare floor with `--network=none`: name-resolution failure and
   `No matching distribution found for pandas`. Everything else here is deliberately offline-capable
   — tldr's page cache is baked for this reason, Chromium is in the image, the npm globals are baked.
-- **It pins one version for everybody.** The Containerfile pins what does not update itself, so that
-  two students in one lab section have the same thing. An unpinned `pip install pandas` in week 6
-  walks straight into it, and a student's bug report stops being reproducible.
+- **It pins one version for everybody.** An unpinned `pip install pandas` in week 6 gives two
+  students in one lab section different versions, and a bug report stops being reproducible.
 
 **Revisit when Python analysis becomes graded work**, which is the case where uniformity stops being
 a nicety. The menu, measured in the student's user site so it is re-decidable without re-measuring:
@@ -2654,13 +2651,13 @@ How it works, and what was turned down:
 - **`latest` in a `RUN` is not enough.** podman caches it by its text. `gh` has no pin, and an image
   built while 2.108.0 was current still had 2.102.0. Each of the three therefore has an `ADD` of
   upstream's version file first, which podman keys on the bytes and the date it is sent (the
-  Containerfile's layer 6c has the trap in that). Measured: a rebuild
-  with nothing new upstream is all cache, 2 s. Node, `gh` and `tldr` have no such `ADD`: they sit
-  high enough that a new Node would re-run nearly everything, and a first build is always cold.
-- **Holding a release back: rejected.** An exact version in the recipe decides only what the image
-  starts with. Claude Code went from 2.1.357 to 2.1.358 by itself in 22 s, and its installer fetches
-  the latest release and runs it even when asked for an older one. If a release is too broken to
-  install, builds fail until upstream fixes it or the recipe works around it.
+  Containerfile's layer 6c has the trap in that). Measured: a rebuild with nothing new upstream is
+  all cache, 2 s. Node, `gh` and `tldr` have no such `ADD`: a first build is always cold, and Node
+  and `gh` sit high enough that a new one would re-run nearly everything.
+- **Holding a release back: rejected.** We always want the latest. For the two agents an exact version
+  would decide only what the image starts with: Claude Code went from 2.1.357 to 2.1.358 by itself in
+  22 s, and its installer fetches the latest release and runs it even when asked for an older one. If
+  a release is too broken to install, builds fail until upstream fixes it or the recipe works around it.
 - **`--rebuild` with an unmoved recipe still does not look for new versions.** It recreates from the
   image it has, in two seconds and with no network, and that is worth more.
 - **Claude Code from npm: rejected.** npm 12 does not run a dependency's install scripts, and the

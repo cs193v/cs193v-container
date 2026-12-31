@@ -1539,8 +1539,8 @@ record    "codex:version" "$codex_version"
 # COMPARED WHOLE, AND A FILE THAT CANNOT BE READ IS A SENTINEL. As assert_contains this passed on
 # an empty needle, and 0.14 passed on an installed 0.148.0 (#582).
 codex_want="$(R 'node -p "require(\"/usr/local/share/cs193v/codex-release.json\").version"' \
-              | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
-assert_eq "codex:installed-version-is-the-one-the-build-looked-up" "${codex_want:-NO-RELEASE-FILE-IN-IMAGE}" \
+              | run_checker grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "codex:installed-version-is-the-one-the-build-looked-up" "$codex_want" \
           "$(printf '%s\n' "$codex_version" | awk '{ print $NF }')"
 # NOTHING THE BUILD RAN IS LEFT IN ~/.codex. It is the cs193v-codex volume's mount target, and
 # podman copies an image's content into an EMPTY named volume on first mount -- so anything here
@@ -1561,9 +1561,8 @@ cf auth whoami >/dev/null 2>&1
 echo "state: $(ls "$d" 2>&1 | tr "\n" " ")"' 2>&1)"
 cf_said() { printf '%s\n' "$cf_dump" | sed -n "s/^$1: //p"; }
 # Whole and against what the build looked up, as for codex above.
-cf_want="$(cf_said release | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
-assert_eq "cf:installed-version-is-the-one-the-build-looked-up" "${cf_want:-NO-RELEASE-FILE-IN-IMAGE}" \
-          "$(cf_said version)"
+cf_want="$(cf_said release | run_checker grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "cf:installed-version-is-the-one-the-build-looked-up" "$cf_want" "$(cf_said version)"
 # NOTHING THE BUILD RAN IS LEFT IN THE VOLUME'S MOUNT TARGET, for codex-home's reason above. Most cf
 # commands write a random deviceId there for telemetry, which would make every student one device.
 assert_eq "img:cloudflare-home-is-empty" "[]" "$(cf_said left)"
@@ -1693,8 +1692,9 @@ rm -rf "$codex_probe"
 cc_shipped="$($VT_RUN --rm --network=none --entrypoint sh "$TEST_IMAGE" \
     -c 'claude --version 2>&1; timeout 60 claude doctor </dev/null 2>&1' 2>&1)"
 # Same shape as codex's.
-claude_want="$(R 'cat /usr/local/share/cs193v/claude-code-release' | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
-assert_eq "claude:installed-version-is-the-one-the-build-looked-up" "${claude_want:-NO-RELEASE-FILE-IN-IMAGE}" \
+claude_want="$(R 'cat /usr/local/share/cs193v/claude-code-release' \
+               | run_checker grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "claude:installed-version-is-the-one-the-build-looked-up" "$claude_want" \
           "$(printf '%s\n' "$cc_shipped" | sed -n 1p | awk '{ print $1 }')"
 # WHERE IT LIVES. Anthropic's installer keeps each version under ~/.local/share/claude/versions and
 # points ~/.local/bin/claude at the current one; the updater writes the next beside it, so the
