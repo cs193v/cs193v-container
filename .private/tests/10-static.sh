@@ -2696,18 +2696,18 @@ else
          "want node < gh < vercel < cf < codex < claude-code; got node=$ln_node gh=$ln_gh vercel=$ln_vercel cf=$ln_cloudflare codex=$ln_codex claude=$ln_claude"
 fi
 
-# NOTHING FROM CODEX'S ADD DOWN RUNS APT. Codex and Claude Code float (#611), and a new release of
-# either re-runs every step below its ADD, so an apt step down there would refetch Ubuntu's package
-# lists (26.5 MB) on nearly every build. Ubuntu packages added after release go in layer 6b, above
-# them (#349, #358). Anchored on the ADD rather than the npm line because the ADD is where the cache
-# breaks. Matched as `apt` or `apt-get` standing as a word, so layer 9's
-# `capture_output` does not trip it, plus `install-deps`, which is how Playwright runs apt.
-ln_codex_add="$(cf_grep '^ADD .*/@openai/codex/')"
-if [ -z "$ln_codex_add" ]; then
-    fail "containerfile:no-apt-from-the-codex-add-down" "could not locate Codex's ADD"
+# NOTHING FROM THE FIRST FLOAT DOWN RUNS APT. cf, Codex and Claude Code float (#611), and a new
+# release of any of them re-runs every step below its ADD, so an apt step down there would refetch
+# Ubuntu's package lists (26.5 MB) on nearly every build. Ubuntu packages added after release go in
+# layer 6b, above them (#349, #358). Anchored on the first ADD of a URL because that is where the
+# cache breaks. Matched as `apt` or `apt-get` standing as a word, so layer 9's `capture_output` does
+# not trip it, plus `install-deps`, which is how Playwright runs apt.
+ln_float="$(cf_grep '^ADD .*https://')"
+if [ -z "$ln_float" ]; then
+    fail "containerfile:no-apt-from-the-first-float-down" "could not locate an ADD of a URL"
 else
-    assert_eq "containerfile:no-apt-from-the-codex-add-down" "" \
-        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v from="$ln_codex_add" \
+    assert_eq "containerfile:no-apt-from-the-first-float-down" "" \
+        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v from="$ln_float" \
             'NR >= from && /(^|[^a-z_])apt(-get)?[[:space:]]|install-deps/ { print NR ": " $0 }')"
 fi
 
@@ -2719,7 +2719,7 @@ fi
 # point of use, 89 s and 95 MB. Nothing breaks if someone tidies them back into a block, so
 # nothing would catch it. This does. See ERRORS.md B5.
 cf_lines="$(sed 's/#.*//' "$PRIVATE/Containerfile")"
-for pair in NODE_MAJOR:nodesource PLAYWRIGHT_VERSION:playwright@ VERCEL_VERSION:vercel@ CF_VERSION:cf@; do
+for pair in NODE_MAJOR:nodesource PLAYWRIGHT_VERSION:playwright@ VERCEL_VERSION:vercel@; do
     var="${pair%%:*}"; use="${pair#*:}"
     ln_arg="$(printf '%s\n' "$cf_lines" | grep -n "^ARG $var=" | head -1 | cut -d: -f1)"
     ln_use="$(printf '%s\n' "$cf_lines" | grep -nF "$use" | head -1 | cut -d: -f1)"
@@ -2737,16 +2737,22 @@ sit directly above the RUN that uses it."
 done
 
 # `latest` NEEDS AN ADD, OR IT DOES NOT FLOAT (#611); the top of the Containerfile says why. Checked:
-# an ADD fetches the tool's own `latest` from upstream, and the RUN that installs it names the file
-# that ADD fetched.
-for float in "codex $ln_codex" "claude-code $ln_claude"; do
+# an ADD asks upstream which version of the tool is latest, and the RUN that installs it names the
+# file that ADD fetched.
+for float in "cf $ln_cloudflare" "codex $ln_codex" "claude-code $ln_claude"; do
     tool="${float% *}"
     assert_eq "containerfile:$tool-floats-through-the-file-an-ADD-fetched" "ok" \
         "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v tool="$tool" -v install="${float##* }" '
-            NR > install + 0                             { exit }
-            /^ADD .*https:.*\/latest / && index($0, tool) { file = $NF; next }
-            file != "" && index($0, file)                { print "ok"; exit }')"
+            NR > install + 0              { exit }
+            /^ADD .*https:.*\/(latest|dist-tags) / && index($0, tool) { file = $NF; next }
+            file != "" && index($0, file) { print "ok"; exit }')"
 done
+# AND THE ANSWER MUST NOT CARRY A DATE THAT MOVES BY ITSELF. podman's key for an ADD includes the
+# Last-Modified it was sent. For an unscoped package, npm serves /NAME/latest from a CDN that stamps
+# it with the time it last refreshed, every five minutes, so nearly every rebuild would reinstall that
+# tool and all those below it. Measured: a new date on the same bytes re-ran the RUN after it.
+assert_not_match "containerfile:no-ADD-of-an-unscoped-npm-latest" \
+                 '^ADD .*registry\.npmjs\.org/[a-z0-9][^/ ]*/latest' "$cf_code"
 
 # Node is apt-managed, so `apt upgrade` inside the container can pick up security fixes —
 # a tarball in /usr/local cannot be patched by anything a student runs. Authenticity comes
@@ -2759,9 +2765,11 @@ assert_ok  "containerfile:node-from-signed-apt-repo" \
 assert_not_contains "containerfile:node-release-is-not-pinned" "nodejs=" "$cf_code"
 assert_ok  "containerfile:node-major-asserted-at-build-time" \
            grep -qF 'case "$(node --version)" in v"${NODE_MAJOR}".*) ;;' "$PRIVATE/Containerfile"
-# The two that float compare their whole version line (#569), so 2.1.30 cannot pass on 2.1.303.
+# The three that float compare their whole version line (#569), so 2.1.30 cannot pass on 2.1.303.
 assert_contains "containerfile:claude-code-version-asserted-at-build-time" '= "$v (Claude Code)"' \
                 "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/claude --version')"
+assert_contains "containerfile:cf-version-asserted-at-build-time" ')" = "$v"' \
+                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/cf --version')"
 assert_contains "containerfile:codex-version-asserted-at-build-time" 'grep -qxF "codex-cli $v"' \
                 "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/codex --version')"
 # Holding the package would re-create exactly the problem that moving off the tarball fixed.

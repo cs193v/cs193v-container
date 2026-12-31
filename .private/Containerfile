@@ -66,18 +66,21 @@ FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914
 #
 #   PINNED    the base image, Playwright (its version picks the browser, and has to match a
 #             project's own) and the Vercel CLI. `00-release-gates.sh` §3 enforces the last two.
-#   FLOATING  Codex and Claude Code, always the latest release. Claude Code and Codex's background
-#             server update themselves soon after a student first runs them, so a pin bought a stale
-#             first run and a second download, and would not hold a bad release back either.
+#   FLOATING  Codex, Claude Code and cf, always the latest release. Claude Code and Codex's
+#             background server update themselves soon after a student first runs them, so a pin
+#             bought a stale first run and a second download, and would not hold a bad release back
+#             either. cf is new and moving: five releases in its first three weeks.
 #   IN PART   Node, latest within a pinned major. gh, tldr and Ubuntu's own packages carry no
 #             version at all, as they never have.
 #
 # `latest` ALONE DOES NOT FLOAT. podman keys a RUN's cache on its text, so an unversioned install is
 # fetched once and then served from the cache for as long as nothing above it changes. That is
-# accepted for the third group: what matters is a student's first build, which is always cold. Codex
-# and Claude Code have an ADD of upstream's own version file ahead of the install, because podman
-# keys an ADD on the bytes it downloaded: the install re-runs when upstream moves and not
-# otherwise. The price is that a build now needs those two servers even when all else is cached.
+# accepted for the third group: what matters is a student's first build, which is always cold. The
+# three that float have an ADD of upstream's own version file ahead of the install, because podman
+# keys an ADD on what it downloaded: the install re-runs when upstream moves and not otherwise. The
+# key includes the Last-Modified date the server sent, so the URL has to be one whose date does not
+# move by itself; see layer 6c. The price is that a build now needs npm's registry and Anthropic's
+# server even when all else is cached.
 #
 # EACH VERSION ARG IS DECLARED IMMEDIATELY BEFORE THE LAYER THAT USES IT, not in a block up
 # here, and that placement is load-bearing rather than tidiness. MEASURED when Claude Code had one
@@ -472,9 +475,9 @@ RUN set -eux; \
 # rebuild (224-242 s, ~728 MB), while one added here re-runs this layer and every step below it:
 # cf, Codex, Claude Code and the config and tldr steps. MEASURED as the rebuild an installed student
 # got when this layer arrived, before cf: 78 s, and ~257 MB received on the host's interface. It sits
-# ABOVE layer 7's ADD so that a new Codex or Claude Code, which most builds will find, never re-runs an
-# apt step; 10-static.sh's containerfile:no-apt-from-the-codex-add-down holds that line. A
-# Vercel, Playwright or Node bump does re-run it, as it re-ran bubblewrap's apt step before. The
+# ABOVE layer 6c's ADD so that a new cf, Codex or Claude Code, which most builds will find, never
+# re-runs an apt step; 10-static.sh's containerfile:no-apt-from-the-first-float-down holds that line.
+# A Vercel, Playwright or Node bump does re-run it, as it re-ran bubblewrap's apt step before. The
 # next time the FROM digest moves, every step re-runs anyway: fold this into layer 1 then.
 #
 # bind9-host, NOT `host`, which on 26.04 is a virtual package that bind9-host Provides. The real
@@ -516,13 +519,19 @@ RUN set -eux; \
 # ─────────────────────────────────────────────────────────────────────────────
 # Layer 6c — the Cloudflare CLI, `cf`
 #
-# ITS OWN STEP RATHER THAN VERCEL'S (#609). In one RUN, a bump of either would reinstall both, and
-# cf moves: 1.0.0 shipped on 2026-12-08 and 1.4.0 on 2026-12-23. Below layer 6b so that a bump never
-# re-runs apt, and above Codex so that a Codex or Claude Code bump never re-runs this.
+# ITS OWN STEP RATHER THAN VERCEL'S (#609). In one RUN, a new version of either would reinstall both,
+# and cf moves: 1.0.0 shipped on 2026-12-08 and 1.4.0 on 2026-12-23. Below layer 6b so that a new cf
+# never re-runs apt, and above Codex so that a new Codex or Claude Code never re-runs this. The other
+# way round it does: a new cf re-runs both of them.
 #
-# THE PIN COVERS cf, NOT WHAT cf PULLS IN. Its dependencies are ranges, and the big one is workerd,
-# Cloudflare's runtime: 155 MB of this layer's 231 (arm64). A project that installs cf brings its own
-# copies, and the global cf hands over to the project's, so this set only matters outside one.
+# ALWAYS THE LATEST RELEASE (#611), through the ADD described at the top of this file. dist-tags and
+# not cf/latest, codex's form: for a package with no @scope npm serves that one from a CDN whose
+# Last-Modified is the time of its own last refresh, so the ADD would miss the cache every few minutes
+# and reinstall all three tools. 10-static.sh refuses it.
+#
+# THAT IS cf's OWN VERSION, NOT WHAT cf PULLS IN. Its dependencies are ranges, and the big one is
+# workerd, Cloudflare's runtime: 155 MB of this layer's 231 (arm64). A project that installs cf brings
+# its own copies, and the global cf hands over to the project's, so this set only matters outside one.
 #
 # `--version` IS THE ONE COMMAND TO RUN HERE. Most others write a random telemetry deviceId to
 # ~/.config/cloudflare/state.json. That directory is the cs193v-cloudflare volume's mount target, so
@@ -530,11 +539,12 @@ RUN set -eux; \
 # img:cloudflare-home-is-empty holds that line.
 # ─────────────────────────────────────────────────────────────────────────────
 ####> Installing the Cloudflare CLI...
-ARG CF_VERSION=1.4.0
+ADD --chmod=0644 https://registry.npmjs.org/-/package/cf/dist-tags /usr/local/share/cs193v/cf-release.json
 RUN set -eux; \
-    su student -s /bin/sh -c "npm install -g 'cf@${CF_VERSION}'"; \
+    v="$(node -p 'require("/usr/local/share/cs193v/cf-release.json").latest')"; \
+    su student -s /bin/sh -c "npm install -g 'cf@$v'"; \
     su student -s /bin/sh -c 'npm cache clean --force'; \
-    test "$(su student -s /bin/sh -c '/home/student/.local/bin/cf --version')" = "${CF_VERSION}"
+    test "$(su student -s /bin/sh -c '/home/student/.local/bin/cf --version')" = "$v"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Layer 7 — OpenAI Codex
@@ -670,7 +680,7 @@ RUN set -eux; \
 # TO A FILE AND THEN RUN, not `curl | bash`: /bin/sh has no pipefail, so a failed download would be
 # an empty script that succeeds. The installer checks the binary against a published SHA-256.
 #
-# ALWAYS THE LATEST RELEASE, in codex's way: an ADD, then an install of the version it named.
+# ALWAYS THE LATEST RELEASE, in cf's and codex's way: an ADD, then an install of the version it named.
 #
 # WHAT THE INSTALLER LEAVES IN THE HOME IS DELETED. ~/.claude is a volume's mount target, where a
 # file from the image is seeded once and never refreshed; ~/.claude.json is where the entrypoint

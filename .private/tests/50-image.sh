@@ -1555,13 +1555,15 @@ assert_eq "img:codex-home-is-empty" "" "$(R 'find /home/student/.codex -mindepth
 cf_dump="$($VT_RUN --rm --network=none --entrypoint sh "$TEST_IMAGE" -c 'd=/home/student/.config/cloudflare
 echo "left: [$(find "$d" -mindepth 1 2>&1)]"
 echo "version: $(cf --version 2>&1)"
+echo "release: $(node -p "require(\"/usr/local/share/cs193v/cf-release.json\").latest" 2>&1)"
 echo "workerd: $(/home/student/.local/lib/node_modules/cf/node_modules/workerd/bin/workerd --version 2>&1)"
 cf auth whoami >/dev/null 2>&1
 echo "state: $(ls "$d" 2>&1 | tr "\n" " ")"' 2>&1)"
 cf_said() { printf '%s\n' "$cf_dump" | sed -n "s/^$1: //p"; }
-# Whole and against the pin, as for codex above.
-cf_want="$(sed -n 's/^ARG CF_VERSION=\(.*\)/\1/p' "$PRIVATE/Containerfile" | head -1)"
-assert_eq "cf:installed-version-matches-the-pin" "${cf_want:-NO-PIN-IN-CONTAINERFILE}" "$(cf_said version)"
+# Whole and against what the build looked up, as for codex above.
+cf_want="$(cf_said release | grep -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+assert_eq "cf:installed-version-is-the-one-the-build-looked-up" "${cf_want:-NO-RELEASE-FILE-IN-IMAGE}" \
+          "$(cf_said version)"
 # NOTHING THE BUILD RAN IS LEFT IN THE VOLUME'S MOUNT TARGET, for codex-home's reason above. Most cf
 # commands write a random deviceId there for telemetry, which would make every student one device.
 assert_eq "img:cloudflare-home-is-empty" "[]" "$(cf_said left)"
