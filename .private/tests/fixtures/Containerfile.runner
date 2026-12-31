@@ -11,7 +11,7 @@
 # whole point of running there, since `cs193v` and `install-cs193v.sh` have to meet the same BSD
 # sed/awk/stat and bash 3.2 a student's Mac has. F7 was found only because a real 3.2 ran.
 #
-# NOT DERIVED FROM localhost/cs193v:local, deliberately. That image carries node 24, the playwright
+# NOT DERIVED FROM localhost/cs193v:local, deliberately. That image carries node, the playwright
 # browsers, claude-code, codex and vercel -- 2.53 GB, none of which the static, unit or shim tiers
 # need. Independent also means a change to the course image cannot silently change the runner.
 #

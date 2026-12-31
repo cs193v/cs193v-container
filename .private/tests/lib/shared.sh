@@ -215,6 +215,19 @@ setting_of() {                        # setting_of NAME [FILE] -> the value, or 
     printf '%s\n' "$v"
 }
 
+# The same rule for a Containerfile ARG, whose value is not quoted.
+recipe_arg() {                        # recipe_arg NAME -> the ARG's default, or the sentinel
+    local f="$PRIVATE/Containerfile" n v
+    n="$(grep -c "^ARG $1=" "$f" 2>/dev/null)"
+    v="$(sed -n "s/^ARG $1=\(.*\)/\1/p" "$f" 2>/dev/null)"
+    if [ "${n:-0}" != 1 ] || [ -z "$v" ]; then
+        printf '%s (ARG %s is declared %s times in %s, value "%s")\n' \
+               "$CHECKER_DIED" "$1" "${n:-0}" "$f" "$v"
+        return 0
+    fi
+    printf '%s\n' "$v"
+}
+
 # ─── the launcher's own words ──────────────────────────────────────────────────
 #
 # Student-facing prose lives in .private/messages.txt so it can be reworded without touching

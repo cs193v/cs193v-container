@@ -484,9 +484,20 @@ then confirm `git push` works from a test repo.
 volumes with deny rules (`50-image.sh`).
 *ERRORS.md B10 no longer needs settling here.* It asked whether Claude Code's auto-update
 works given where the CLI is installed; it does, and the check turned out not to need a
-login — see B10, now fixed. Claude Code is installed as the student in
-`/home/student/.local/lib/node_modules`, which the student owns, so an update rewrites it in
-place. `npm:*` in `50-image.sh` holds that.
+login — see B10, now fixed. Since #611 Claude Code comes from Anthropic's installer, into
+`/home/student/.local/share/claude/versions`, which the student owns; an update adds a version there
+and moves the `~/.local/bin/claude` link. `claude:*` in `50-image.sh` holds the layout.
+
+### Claude Code updates itself, even under npm 12 (#611)
+`50-image.sh` sees that updates are on, not that one works. In a live container:
+```
+npm install -g npm@latest && npm --version
+claude install 2.1.357 && claude --version      # any release older than the current one
+claude
+```
+*Expect:* within a minute or so the footer says an update was installed, and `claude --version` in
+another tab gives the current release. Measured on arm64: 22 s, 2.1.357 to 2.1.358 under npm 12.2.3.
+The npm package failed this same test, leaving a `claude` that printed "native binary not installed".
 
 ### Codex's approval reviewer — the one setting nothing can assert
 `/etc/codex/managed_config.toml` ships `approvals_reviewer = "auto_review"`, and `codex doctor`
@@ -500,7 +511,7 @@ codex exec 'append a line to /home/student/.bashrc'
 ```
 **Then ask the same two things in the interactive TUI** (`codex`, then type them). Since 0.157 the
 TUI hands its work to Codex's background server, which runs from a copy in `~/.codex` that follows
-OpenAI's latest release; `codex exec` runs in-process from the pinned CLI and never touches it. So
+OpenAI's latest release; `codex exec` runs in-process from the image's CLI and never touches it. So
 `exec` alone checks a Codex no student is using.
 *Expect:* the escalation is decided **without the student being asked** — the reviewer subagent
 answers it. If a prompt reaches the student instead, the setting is not in effect. An upstream
@@ -521,7 +532,7 @@ Since 0.157 the first interactive `codex` copies the package into
 `~/.codex/packages/app-server-daemon` and runs the agent from there; that copy follows OpenAI's
 latest release by itself and survives `--rebuild` (accepted on purpose — staff README, "Codex's
 background server"). `50-image.sh` cannot see any of it: its containers have no volume. In a live
-container, after a `codex` bump:
+container:
 - **First launch.** Run `codex` in a fresh volume. *Expect:* no install message; a short delay;
   `~/.codex/packages/app-server-daemon/current` appears, owned by `student`, with an
   `auto-update-version` marker beside it, and `pgrep -af app-server` shows the agent running from
@@ -545,7 +556,7 @@ container, after a `codex` bump:
   `current` to 0.163.0 after 317 s and kept both (757 MB). That growth is accepted and documented
   (staff README); if a release ever starts pruning, say so and drop the caveat from
   CONTAINER-DESIGN.md.
-- **The upgrade a student takes.** Seed a volume at the old pin (logged in, one conversation), then
+- **The upgrade a student takes.** Seed a volume from an older release (logged in, one conversation), then
   `--rebuild` to the new one WITHOUT `--logout`. *Expect:* `codex resume` lists the old
   conversation and nothing reports a migration error. Then the rollback story: does the old image
   still start against a volume the new one has touched? Record it either way.
@@ -1944,7 +1955,7 @@ now the entire job of `copyOnSelect: false`.
 reaches. `alt=1 mouse=1` off the shipped image proves tmux *forwards* the event and stops there;
 "…and Claude Code then scrolls its own transcript" has no automated equivalent, so it has to be
 re-checked by a person after a Claude Code update — and Claude Code auto-updates in this image.
-The same goes for Codex after a codex bump, and its background server updates itself too. Codex's
+The same goes for Codex, whose background server updates itself too. Codex's
 readings are measured rather than expected: at 0.148, on a live logged-in session, its pane
 reported `alt=0 mouse=0` and it drew 14 rows of 34; at 0.163, under this tmux.conf in a throwaway
 container (an unusable API key to get past the login screen), `alt=1 mouse=1` with the default

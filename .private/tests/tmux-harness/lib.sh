@@ -566,8 +566,8 @@ hx_fake_run() { # name [secs]
 # Does this /proc/PID/exe name a real Claude Code install? A DENYLIST of install layouts, so it
 # is only as good as its list, and a layout missing from it fails SILENTLY: the note below just
 # never fires. That is #201 -- the list named only the native installer's layouts while this
-# image installs with `npm install -g`. The npm layout is the one the image ships; the native two
-# stay, for a student whose own install shadows it. suite.sh resolves the image's own claude and
+# image installed with `npm install -g`. Since #611 the image ships the native layout; the npm one
+# stays, for a student whose own install shadows it. suite.sh resolves the image's own claude and
 # asks this, so the next repackaging is a red there rather than a note that quietly stops firing.
 hx_real_claude_exe() { # exe-path -> 0 if it is a real install
   case "$1" in

@@ -523,8 +523,8 @@ rm -rf "$mos_tmp"
 #
 # There is nothing left to check about the image REFERENCE, and that is the point: the
 # IMAGE= line is gone from container.args and the launcher's IMAGE is a constant, so there is
-# no value here that a release could get wrong. What ships is the recipe, so the pins below
-# are the whole of this gate.
+# no value here that a release could get wrong. What ships is the recipe, so its inputs are the
+# whole of this gate. (Codex and Claude Code float on purpose, #611.)
 
 # The base image. A moving tag is the one drift a single line can close, so it must be
 # closed: `ubuntu:26.04` is republished as the base rolls forward, and on the tag alone two
@@ -574,26 +574,17 @@ else
 fi
 
 # ─── 3. reproducible build inputs ──────────────────────────────────────────────
-# `latest` in a build ARG means the student who installs on Tuesday and the student who
-# installs on Thursday are running different software. CLAUDE_CODE_VERSION is the sharpest
-# case: this is a course about using Claude Code, so a skew there is a skew in the subject
-# being taught, and the managed-settings.json it has to accept is checked against the version
-# the image installs only by 50-image.sh's `claude doctor` checks. A student's copy auto-updates
-# past that version, and nothing re-checks it there.
-for arg in VERCEL_VERSION CF_VERSION CODEX_VERSION CLAUDE_CODE_VERSION PLAYWRIGHT_VERSION; do
-    v="$(run_checker sed -n "s/^ARG $arg=\(.*\)/\1/p" "$PRIVATE/Containerfile")"
-    v="$(died_in "$v"; printf '%s\n' "$v" | head -1)"
-    record "build:$arg" "$v"
-    assert_ne "build:$arg-is-pinned" "latest" "$v"
-    assert_match "build:$arg-looks-like-a-version" '^[0-9]+\.[0-9]+\.[0-9]+$' "$v"
-done
-# NODE_VERSION is an exact apt version. Verified rather than assumed: NodeSource's nodistro
-# suite retains the whole 24.x patch history, so unlike a distro archive that drops
-# superseded packages this pin does not expire mid-quarter. Re-check with
-# `apt-cache madison nodejs` before trusting the same of a future major.
-nv="$(sed -n 's/^ARG NODE_VERSION=\(.*\)/\1/p' "$PRIVATE/Containerfile" | head -1)"
-assert_match "build:NODE_VERSION-is-explicit" '^[0-9]+\.[0-9]+\.[0-9]+$' "$nv"
-record "build:NODE_VERSION" "$nv"
+# The inputs that are pinned, in whole or in part. Why these and not the others is the
+# Containerfile's "Pinned inputs, and floating ones" (#611).
+build_arg() {                         # build_arg NAME WHAT-IT-MUST-BE ERE
+    local v; v="$(recipe_arg "$1")"
+    record "build:$1" "$v"
+    assert_match "build:$1-is-$2" "$3" "$v"
+}
+build_arg VERCEL_VERSION     an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
+build_arg CF_VERSION         an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
+build_arg PLAYWRIGHT_VERSION an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
+build_arg NODE_MAJOR         a-bare-major     '^[0-9]+$'
 
 # ─── 4. the recipe actually builds ─────────────────────────────────────────────
 # The gate that the registry contract used to provide implicitly: CI proved the image

@@ -2673,20 +2673,16 @@ cf_grep() { printf '%s\n' "$cf_code" | grep -nE "$1" | head -1 | cut -d: -f1; }
 # earlier, every version bump would re-download node, gh and vercel too.
 #
 # Quote-agnostic: the install lines are wrapped in `su student -s /bin/sh -c "..."` now, so
-# the package name is single-quoted inside a double-quoted string.
+# the package name is single-quoted inside a double-quoted string. Claude Code does not come from
+# npm (#611), so its line is the one that fetches Anthropic's installer.
 ln_node="$(cf_grep 'deb\.nodesource\.com')"
 ln_gh="$(cf_grep 'cli\.github\.com/packages')"
 ln_vercel="$(cf_grep "npm install -g [\"']vercel")"
 ln_cloudflare="$(cf_grep "npm install -g [\"']cf@")"
 ln_codex="$(cf_grep "npm install -g [\"']@openai/codex")"
-ln_claude="$(cf_grep "npm install -g [\"']@anthropic-ai/claude-code")"
-# CODEX SITS BEFORE CLAUDE CODE, and which of the two is last is a cache-cost decision rather
-# than a preference. A bump re-runs its own layer plus every layer after it, and these are the two
-# biggest layers in the file -- measured with `podman history`: codex 312 MB, Claude Code 298 MB
-# at codex 0.148 (x86_64); codex 385 MB, Claude Code 286 MB at codex 0.163 and Claude Code 2.1.303
-# (arm64). With codex earlier, a CLAUDE_CODE_VERSION bump re-runs ~310 MB; with codex last, the
-# same bump would drag codex along for ~695 MB. Which order is right depends on which pin moves more; the Containerfile's
-# layer 7 note has the threshold.
+ln_claude="$(cf_grep 'https://claude\.ai/install\.sh')"
+# CODEX SITS BEFORE CLAUDE CODE, which is a cache-cost decision rather than a preference: the
+# Containerfile's layer 7 note has the numbers.
 #
 # CLOUDFLARE'S cf SITS BETWEEN VERCEL AND CODEX (#609): its bump must not re-run Vercel's install.
 if [ -n "$ln_claude" ] && [ -n "$ln_codex" ] && [ -n "$ln_cloudflare" ] && [ -n "$ln_vercel" ] \
@@ -2700,18 +2696,18 @@ else
          "want node < gh < vercel < cf < codex < claude-code; got node=$ln_node gh=$ln_gh vercel=$ln_vercel cf=$ln_cloudflare codex=$ln_codex claude=$ln_claude"
 fi
 
-# NOTHING FROM `ARG CODEX_VERSION` DOWN RUNS APT. Codex and Claude Code are the pins expected to
-# move, and a bump re-runs every step below its ARG, so an apt step down there refetches Ubuntu's
-# package lists (26.5 MB) on every one of those bumps. Ubuntu packages added after release go in
-# layer 6b, above them (#349, #358). Anchored on the ARG rather than the npm line because the ARG
-# is where the cache breaks. Matched as `apt` or `apt-get` standing as a word, so layer 9's
+# NOTHING FROM CODEX'S ADD DOWN RUNS APT. Codex and Claude Code float (#611), and a new release of
+# either re-runs every step below its ADD, so an apt step down there would refetch Ubuntu's package
+# lists (26.5 MB) on nearly every build. Ubuntu packages added after release go in layer 6b, above
+# them (#349, #358). Anchored on the ADD rather than the npm line because the ADD is where the cache
+# breaks. Matched as `apt` or `apt-get` standing as a word, so layer 9's
 # `capture_output` does not trip it, plus `install-deps`, which is how Playwright runs apt.
-ln_codex_arg="$(cf_grep '^ARG CODEX_VERSION=')"
-if [ -z "$ln_codex_arg" ]; then
-    fail "containerfile:no-apt-from-the-codex-arg-down" "could not locate ARG CODEX_VERSION"
+ln_codex_add="$(cf_grep '^ADD .*/@openai/codex/')"
+if [ -z "$ln_codex_add" ]; then
+    fail "containerfile:no-apt-from-the-codex-add-down" "could not locate Codex's ADD"
 else
-    assert_eq "containerfile:no-apt-from-the-codex-arg-down" "" \
-        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v from="$ln_codex_arg" \
+    assert_eq "containerfile:no-apt-from-the-codex-add-down" "" \
+        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v from="$ln_codex_add" \
             'NR >= from && /(^|[^a-z_])apt(-get)?[[:space:]]|install-deps/ { print NR ": " $0 }')"
 fi
 
@@ -2723,8 +2719,7 @@ fi
 # point of use, 89 s and 95 MB. Nothing breaks if someone tidies them back into a block, so
 # nothing would catch it. This does. See ERRORS.md B5.
 cf_lines="$(sed 's/#.*//' "$PRIVATE/Containerfile")"
-for pair in NODE_VERSION:nodesource PLAYWRIGHT_VERSION:playwright@ VERCEL_VERSION:vercel@ \
-            CF_VERSION:cf@ CODEX_VERSION:@openai/codex@ CLAUDE_CODE_VERSION:claude-code@; do
+for pair in NODE_MAJOR:nodesource PLAYWRIGHT_VERSION:playwright@ VERCEL_VERSION:vercel@ CF_VERSION:cf@; do
     var="${pair%%:*}"; use="${pair#*:}"
     ln_arg="$(printf '%s\n' "$cf_lines" | grep -n "^ARG $var=" | head -1 | cut -d: -f1)"
     ln_use="$(printf '%s\n' "$cf_lines" | grep -nF "$use" | head -1 | cut -d: -f1)"
@@ -2741,20 +2736,34 @@ sit directly above the RUN that uses it."
     fi
 done
 
+# `latest` NEEDS AN ADD, OR IT DOES NOT FLOAT (#611); the top of the Containerfile says why. Checked:
+# an ADD fetches the tool's own `latest` from upstream, and the RUN that installs it names the file
+# that ADD fetched.
+for float in "codex $ln_codex" "claude-code $ln_claude"; do
+    tool="${float% *}"
+    assert_eq "containerfile:$tool-floats-through-the-file-an-ADD-fetched" "ok" \
+        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v tool="$tool" -v install="${float##* }" '
+            NR > install + 0                             { exit }
+            /^ADD .*https:.*\/latest / && index($0, tool) { file = $NF; next }
+            file != "" && index($0, file)                { print "ok"; exit }')"
+done
+
 # Node is apt-managed, so `apt upgrade` inside the container can pick up security fixes —
 # a tarball in /usr/local cannot be patched by anything a student runs. Authenticity comes
 # from the signed repository rather than a hand-checked SHASUMS file.
 assert_ok  "containerfile:node-from-signed-apt-repo" \
            grep -q 'signed-by=/etc/apt/keyrings/nodesource.asc' "$PRIVATE/Containerfile"
-assert_ok  "containerfile:node-version-pinned-exactly" \
-           grep -q 'nodejs=\${NODE_VERSION}-1nodesource1' "$PRIVATE/Containerfile"
-assert_ok  "containerfile:node-version-asserted-at-build-time" \
-           grep -q 'test "\$(node --version)" = "v\${NODE_VERSION}"' "$PRIVATE/Containerfile"
-# The same for Claude Code (#569), whose pin is the one most often moved: the whole version line,
-# so a pin of 2.1.30 cannot pass on an installed 2.1.303.
-assert_ok  "containerfile:claude-code-version-asserted-at-build-time" \
-           grep -qF 'test "$(/home/student/.local/bin/claude --version)" = "${CLAUDE_CODE_VERSION} (Claude Code)"' \
-           "$PRIVATE/Containerfile"
+# THE MAJOR IS PINNED AND THE RELEASE IS NOT (#611). The major is asserted at build time because
+# Ubuntu carries an older nodejs under the same name, and apt installs that one without complaint if
+# NodeSource's index did not arrive.
+assert_not_contains "containerfile:node-release-is-not-pinned" "nodejs=" "$cf_code"
+assert_ok  "containerfile:node-major-asserted-at-build-time" \
+           grep -qF 'case "$(node --version)" in v"${NODE_MAJOR}".*) ;;' "$PRIVATE/Containerfile"
+# The two that float compare their whole version line (#569), so 2.1.30 cannot pass on 2.1.303.
+assert_contains "containerfile:claude-code-version-asserted-at-build-time" '= "$v (Claude Code)"' \
+                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/claude --version')"
+assert_contains "containerfile:codex-version-asserted-at-build-time" 'grep -qxF "codex-cli $v"' \
+                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/codex --version')"
 # Holding the package would re-create exactly the problem that moving off the tarball fixed.
 assert_not_contains "containerfile:node-not-apt-mark-held" "apt-mark hold nodejs" \
                     "$(run_checker cat "$PRIVATE/Containerfile")"
@@ -2769,16 +2778,25 @@ assert_not_contains "containerfile:no-node-tarball-download" "nodejs.org/dist" \
 #
 # Asserted here, in milliseconds, rather than only in the image tier: reverting this costs a
 # ~2 GB rebuild to discover otherwise.
-for pkg in playwright vercel cf '@openai/codex' '@anthropic-ai/claude-code'; do
-    line="$(printf '%s\n' "$cf_code" | grep -nE "npm install -g [\"']$pkg" | head -1)"
+#
+# Claude Code is the exception to npm and not to the rule (#611): Anthropic's installer, run as root,
+# would install into /root.
+for row in "playwright|npm install -g [\"']playwright" "vercel|npm install -g [\"']vercel" \
+           "cf|npm install -g [\"']cf@" \
+           "@openai/codex|npm install -g [\"']@openai/codex" 'claude-code|bash /tmp/'; do
+    pkg="${row%%|*}"
+    line="$(printf '%s\n' "$cf_code" | grep -nE -- "${row#*|}" | head -1)"
     case "$line" in
         *"su student"*) pass "containerfile:$pkg-installed-as-student" ;;
-        '') fail "containerfile:$pkg-installed-as-student" "no 'npm install -g $pkg' line found" ;;
+        '') fail "containerfile:$pkg-installed-as-student" "no line matches: ${row#*|}" ;;
         *)  fail "containerfile:$pkg-installed-as-student" \
                  "installed as root — it must run under 'su student':
 $line" ;;
     esac
 done
+# AND NOT FROM NPM AS WELL. The updater rewrites whichever copy it was started from, and under
+# npm 12 the npm copy's update leaves a `claude` that cannot start (#611).
+assert_not_contains "containerfile:claude-code-is-not-an-npm-package" "@anthropic-ai/claude-code" "$cf_code"
 # The prefix has to be configured BEFORE the first install, or that install silently uses
 # root's and the ordering above buys nothing. Comment-stripped, or layer 2's own prose about
 # `npm install -g` matches ahead of any actual install line.
@@ -3544,6 +3562,10 @@ assert_not_match "net:not-the-transitional-telnet-package" \
 assert_contains "net:bind9-host-installed"            "bind9-host" "$apt_line"
 assert_not_match "net:not-the-virtual-host-package" \
                  '(^|[[:space:]])host([[:space:]]|\\|$)' "$apt_line"
+# Nothing breaks without this one: Anthropic's installer falls back, silently, to a download more
+# than twice the size (#611).
+assert_match "containerfile:zstd-is-there-for-the-claude-code-download" \
+             '(^|[[:space:]])zstd([[:space:];]|\\|$)' "$apt_line"
 
 # ─── Python: the floor, and nothing above it  (issue #44) ──────────────────────
 # The image ships an interpreter and the means to install libraries, not the libraries. These
@@ -3592,11 +3614,8 @@ done
 # WHICH ENTRIES ARE LOAD-BEARING, measured in the image rather than assumed: `codex`, `vercel`
 # and `cf` (installed under the name `cloudflare` too) are `#!/usr/bin/env node` scripts and
 # `setup-git` is a bash script, so /proc reports the INTERPRETER for all of them, and without
-# their entries those tabs would read `node` and `bash`. This
-# comment used to name `claude` and `codex` as that pair; `claude`'s bin is a 297 MB native ELF
-# now and reports `claude` on its own, and `gh` is a native ELF too. Both stay listed anyway --
-# `gh` as a genuine multi-tool, `claude` because a repackaging back to a node shim would
-# otherwise relabel every tab in the course. See the rationale in tabname.bash.
+# their entries those tabs would read `node` and `bash`. `claude` and `gh` are native
+# ELFs and stay listed anyway; tabname.bash says why.
 tabname_list="$(sed -n '/^_CS193V_SHOW_ARG=/,/"$/p' "$PRIVATE/files/tmux/tabname.bash")"
 for tool in claude codex gh vercel cf cloudflare setup-git; do
     assert_match "tmux:tabname-lists-$tool" "(^|[[:space:]])$tool([[:space:]]|\"|$)" "$tabname_list"

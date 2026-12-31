@@ -156,11 +156,7 @@ grep -qxF 'projects/*' .gitignore && echo gitignore-ok
 #   -F, not bare -x: `projects/*` as a BRE is "project"+"s"+zero-or-more-"/", so it matched
 #   "projects", "projects/", "projects//" — never the literal line. The check never fired.
 # Containerfile layer order: node < gh < vercel < cf < codex < claude-code, most volatile LAST.
-# Codex sits before Claude Code on cost, not taste: they are the two biggest layers in the file
-# (measured with `podman history`: codex 312 MB, Claude Code 298 MB at codex 0.148 on x86_64;
-# codex 385 MB, Claude Code 286 MB at codex 0.163 and Claude Code 2.1.303 on arm64), and the order
-# keeps a Claude Code bump from dragging codex along. It is right while Claude Code is bumped at
-# least ~0.74x as often as codex; the Containerfile's layer 7 note has the arithmetic.
+# Codex sits before Claude Code on cost, not taste; the Containerfile's layer 7 note has the numbers.
 grep -nE '^(FROM|RUN|ENV|COPY|USER|ENTRYPOINT|CMD)' "$PRIV/Containerfile"
 ```
 
@@ -221,7 +217,7 @@ ck  no-extra-tools none                  R 'for t in rg fzf delta bat fd chromiu
 # against that output was being compared to the empty string and passed for the wrong
 # reason. Check the exit status first, then record. Issue #13.
 ckx  npm-ls-g-succeeds                   R 'npm ls -g --depth=0 >/dev/null'
-rec  npm-globals                         R 'npm ls -g --depth=0'         # vercel + cf + codex + claude-code + playwright, in the STUDENT's prefix
+rec  npm-globals                         R 'npm ls -g --depth=0'         # vercel + cf + codex + playwright, in the STUDENT's prefix; claude is not npm's (#611)
 #   ^ puppeteer is deliberately NOT checked for here. The assertion that did was removed by
 #     decision, so nothing enforces its absence any more — the rejection rests on the
 #     argument in README's "Deliberately not here" alone.
@@ -678,7 +674,7 @@ shasum -a 256 install-cs193v.sh   # compare against the value on the course webs
 # Reference baseline, x86-64 with fast network — a student on dorm wifi is bounded by the
 # 728 MB rather than by the CPU, so expect wall time to scale with their link:
 #     cold build + container create   224 s, 728 MB, 4.1 GB peak / 4.3 GB retained
-#     CLAUDE_CODE_VERSION bump         89 s,  95 MB
+#     a new Claude Code                89 s,  95 MB   (from npm; since #611, 18 s and 142 MB on arm64)
 #     --rebuild --logout                6 s,   0 MB   (re-seeds the 267 MB browser locally)
 time "$DIR/cs193v" --rebuild --no-cache      # cold build; note wall time AND peak disk
 time "$DIR/cs193v" --rebuild                 # container create only — the recipe has not moved
