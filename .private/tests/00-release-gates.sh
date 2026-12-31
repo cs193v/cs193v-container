@@ -524,7 +524,7 @@ rm -rf "$mos_tmp"
 # There is nothing left to check about the image REFERENCE, and that is the point: the
 # IMAGE= line is gone from container.args and the launcher's IMAGE is a constant, so there is
 # no value here that a release could get wrong. What ships is the recipe, so its inputs are the
-# whole of this gate. (Codex and Claude Code float on purpose, #611.)
+# whole of this gate. (cf, Codex and Claude Code float on purpose, #611.)
 
 # The base image. A moving tag is the one drift a single line can close, so it must be
 # closed: `ubuntu:26.04` is republished as the base rolls forward, and on the tag alone two
@@ -582,7 +582,6 @@ build_arg() {                         # build_arg NAME WHAT-IT-MUST-BE ERE
     assert_match "build:$1-is-$2" "$3" "$v"
 }
 build_arg VERCEL_VERSION     an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
-build_arg CF_VERSION         an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
 build_arg PLAYWRIGHT_VERSION an-exact-version '^[0-9]+\.[0-9]+\.[0-9]+$'
 build_arg NODE_MAJOR         a-bare-major     '^[0-9]+$'
 

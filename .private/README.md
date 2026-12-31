@@ -116,7 +116,7 @@ What it costs, so nobody rediscovers it the hard way:
 
 * **Whether an input is pinned now decides what a student gets.** A floating `ARG` used to mean
   CI drifted between runs while one artifact still reached everybody; now it means two
-  students can get different software. Codex, Claude Code and Node's release within its major
+  students can get different software. Codex, Claude Code, cf and Node's release within its major
   float anyway, on purpose — see "What floats and what is pinned" below. `00-release-gates.sh`
   §3 holds the pins.
 * **The build's hard assertions now fail on students, not on CI.** Nine steps fail the
@@ -124,8 +124,8 @@ What it costs, so nobody rediscovers it the hard way:
   sharpest. They are kept (a student with no `tldr` and no `man` has no help at all and
   would never know), and `build_image` retries three times instead, which is cheap because
   podman keeps every completed layer.
-* **Upstream rot lands on students.** Nothing runs this build on a schedule, so a bad Codex or
-  Claude Code release is met first by whoever installs that day. Accepted (#611).
+* **Upstream rot lands on students.** Nothing runs this build on a schedule, so a bad Codex,
+  Claude Code or cf release is met first by whoever installs that day. Accepted (#611).
 * **The pull path is gone rather than dormant.** `IMAGE=` in `container.args`, the
   `--update` verb and its pull branch, `CS193V_IMAGE` and `OVERRIDE_IMAGE` were all removed
   outright. Keeping an untested override cost more than it saved: the stale-recipe check only
@@ -1429,7 +1429,7 @@ Two properties worth knowing:
   Measured when Claude Code came from npm: a new one cost **89 s and 95 MB**, with podman's cache
   holding through the vercel layer and only the last ten steps re-running. Since #611 it is 18 s and
   142 MB on an arm64 Mac, and most rebuilds pay it, because Claude Code releases several times a
-  week. A new Codex re-runs both.
+  week. A new Codex re-runs both, and a new cf all three.
 
   That is a fix, not a property that came for free. With the version `ARG`s declared in a
   block at the top of the Containerfile — the obvious, tidy arrangement — the same bump
@@ -1444,12 +1444,12 @@ Two properties worth knowing:
   follows. It self-corrects on the first rebuild.
 
 Rollback is `git revert` on the Containerfile. There is no dated-tag safety net any more:
-`git` is the only history, so a bad pin is recoverable only by reverting the commit. A bad Codex or
-Claude Code release has no rollback here: the image takes the latest, and upstream's next one fixes it.
+`git` is the only history, so a bad pin is recoverable only by reverting the commit. A bad Codex,
+Claude Code or cf release has no rollback here: the image takes the latest, and upstream's next one fixes it.
 
 ## Before students arrive
 
-**Before each quarter** (#611). Codex, Claude Code and Node move without anybody bumping them, so
+**Before each quarter** (#611). Codex, Claude Code, cf and Node move without anybody bumping them, so
 nothing else prompts these:
 
 1. Bump `PLAYWRIGHT_VERSION`, and drop your own browser volume (the gotcha above).
@@ -2643,16 +2643,18 @@ the layer, the same reason `npm cache clean --force` runs in-layer two steps up.
 
 ### ~~What floats and what is pinned~~ — decided (issue #611)
 
-**Codex and Claude Code install at their latest release; Node at the latest 26.x; Playwright, the
+**Codex, Claude Code and cf install at their latest release; Node at the latest 26.x; Playwright, the
 Vercel CLI and the base image stay pinned.** Every version used to be exact. For the two agents that
 bought little: Claude Code and Codex's background server update themselves soon after a student
-first runs them, so each bump saved nobody anything and the first session was a stale one.
+first runs them, so each bump saved nobody anything and the first session was a stale one. `cf` is
+weeks old and released five times in its first three, so a pin would be out of date at once.
 
 How it works, and what was turned down:
 
 - **`latest` in a `RUN` is not enough.** podman caches it by its text. `gh` has no pin, and an image
-  built while 2.108.0 was current still had 2.102.0. Each agent therefore has an `ADD` of
-  upstream's version file first, which podman keys on the bytes it downloads. Measured: a rebuild
+  built while 2.108.0 was current still had 2.102.0. Each of the three therefore has an `ADD` of
+  upstream's version file first, which podman keys on the bytes and the date it is sent (the
+  Containerfile's layer 6c has the trap in that). Measured: a rebuild
   with nothing new upstream is all cache, 2 s. Node, `gh` and `tldr` have no such `ADD`: they sit
   high enough that a new Node would re-run nearly everything, and a first build is always cold.
 - **Holding a release back: rejected.** An exact version in the recipe decides only what the image
