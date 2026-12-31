@@ -2684,7 +2684,7 @@ ln_claude="$(cf_grep 'https://claude\.ai/install\.sh')"
 # CODEX SITS BEFORE CLAUDE CODE, which is a cache-cost decision rather than a preference: the
 # Containerfile's layer 7 note has the numbers.
 #
-# CLOUDFLARE'S cf SITS BETWEEN VERCEL AND CODEX (#609): its bump must not re-run Vercel's install.
+# CLOUDFLARE'S cf SITS BETWEEN VERCEL AND CODEX (#609): a new cf must not re-run Vercel's install.
 if [ -n "$ln_claude" ] && [ -n "$ln_codex" ] && [ -n "$ln_cloudflare" ] && [ -n "$ln_vercel" ] \
    && [ -n "$ln_gh" ] && [ -n "$ln_node" ] \
    && [ "$ln_claude" -gt "$ln_codex" ] && [ "$ln_codex" -gt "$ln_cloudflare" ] \
@@ -2736,21 +2736,17 @@ sit directly above the RUN that uses it."
     fi
 done
 
-# `latest` NEEDS AN ADD, OR IT DOES NOT FLOAT (#611); the top of the Containerfile says why. Checked:
-# an ADD asks upstream which version of the tool is latest, and the RUN that installs it names the
-# file that ADD fetched.
-for float in "cf $ln_cloudflare" "codex $ln_codex" "claude-code $ln_claude"; do
-    tool="${float% *}"
-    assert_eq "containerfile:$tool-floats-through-the-file-an-ADD-fetched" "ok" \
-        "$(died_in "$cf_code"; printf '%s\n' "$cf_code" | awk -v tool="$tool" -v install="${float##* }" '
-            NR > install + 0              { exit }
-            /^ADD .*https:.*\/(latest|dist-tags) / && index($0, tool) { file = $NF; next }
-            file != "" && index($0, file) { print "ok"; exit }')"
+# `latest` NEEDS AN ADD, OR IT DOES NOT FLOAT (#611); the top of the Containerfile says why. So an
+# ADD fetches upstream's answer to "which version is latest", and the install reads its version there.
+for tool in cf codex claude-code; do
+    file="/usr/local/share/cs193v/$tool-release"
+    assert_match "containerfile:$tool-latest-is-looked-up-by-an-ADD" \
+                 "^ADD .*https://[^ ]*/(latest|dist-tags) $file" "$cf_code"
+    assert_match "containerfile:$tool-installs-the-version-looked-up" "^ +v=.*$file" "$cf_code"
 done
-# AND THE ANSWER MUST NOT CARRY A DATE THAT MOVES BY ITSELF. podman's key for an ADD includes the
-# Last-Modified it was sent. For an unscoped package, npm serves /NAME/latest from a CDN that stamps
-# it with the time it last refreshed, every five minutes, so nearly every rebuild would reinstall that
-# tool and all those below it. Measured: a new date on the same bytes re-ran the RUN after it.
+# AND THE ANSWER MUST NOT CARRY A DATE THAT MOVES BY ITSELF, as npm's /NAME/latest does for a package
+# with no @scope; the Containerfile's layer 6c says why. Measured: a new date on the same bytes re-ran
+# the RUN after it.
 assert_not_match "containerfile:no-ADD-of-an-unscoped-npm-latest" \
                  '^ADD .*registry\.npmjs\.org/[a-z0-9][^/ ]*/latest' "$cf_code"
 
@@ -2766,12 +2762,10 @@ assert_not_contains "containerfile:node-release-is-not-pinned" "nodejs=" "$cf_co
 assert_ok  "containerfile:node-major-asserted-at-build-time" \
            grep -qF 'case "$(node --version)" in v"${NODE_MAJOR}".*) ;;' "$PRIVATE/Containerfile"
 # The three that float compare their whole version line (#569), so 2.1.30 cannot pass on 2.1.303.
-assert_contains "containerfile:claude-code-version-asserted-at-build-time" '= "$v (Claude Code)"' \
-                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/claude --version')"
-assert_contains "containerfile:cf-version-asserted-at-build-time" ')" = "$v"' \
-                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/cf --version')"
-assert_contains "containerfile:codex-version-asserted-at-build-time" 'grep -qxF "codex-cli $v"' \
-                "$(printf '%s\n' "$cf_code" | grep -F '.local/bin/codex --version')"
+for tool in cf codex claude; do
+    assert_match "containerfile:$tool-version-asserted-at-build-time" \
+                 "test \"\\\$\\(.*/\\.local/bin/$tool --version'\\)\" = \"[^\"]*\\\$v[^\"]*\"" "$cf_code"
+done
 # Holding the package would re-create exactly the problem that moving off the tarball fixed.
 assert_not_contains "containerfile:node-not-apt-mark-held" "apt-mark hold nodejs" \
                     "$(run_checker cat "$PRIVATE/Containerfile")"
@@ -2789,14 +2783,15 @@ assert_not_contains "containerfile:no-node-tarball-download" "nodejs.org/dist" \
 #
 # Claude Code is the exception to npm and not to the rule (#611): Anthropic's installer, run as root,
 # would install into /root.
-for row in "playwright|npm install -g [\"']playwright" "vercel|npm install -g [\"']vercel" \
-           "cf|npm install -g [\"']cf@" \
-           "@openai/codex|npm install -g [\"']@openai/codex" 'claude-code|bash /tmp/'; do
-    pkg="${row%%|*}"
-    line="$(printf '%s\n' "$cf_code" | grep -nE -- "${row#*|}" | head -1)"
+for pkg in playwright vercel cf '@openai/codex' claude-code; do
+    case "$pkg" in
+        claude-code) want='bash /tmp/' ;;
+        *)           want="npm install -g [\"']$pkg@" ;;
+    esac
+    line="$(printf '%s\n' "$cf_code" | grep -nE -- "$want" | head -1)"
     case "$line" in
         *"su student"*) pass "containerfile:$pkg-installed-as-student" ;;
-        '') fail "containerfile:$pkg-installed-as-student" "no line matches: ${row#*|}" ;;
+        '') fail "containerfile:$pkg-installed-as-student" "no line matches: $want" ;;
         *)  fail "containerfile:$pkg-installed-as-student" \
                  "installed as root — it must run under 'su student':
 $line" ;;

@@ -523,8 +523,8 @@ rm -rf "$mos_tmp"
 #
 # There is nothing left to check about the image REFERENCE, and that is the point: the
 # IMAGE= line is gone from container.args and the launcher's IMAGE is a constant, so there is
-# no value here that a release could get wrong. What ships is the recipe, so its inputs are the
-# whole of this gate. (cf, Codex and Claude Code float on purpose, #611.)
+# no value here that a release could get wrong. What ships is the recipe, so the pins below are
+# the whole of this gate.
 
 # The base image. A moving tag is the one drift a single line can close, so it must be
 # closed: `ubuntu:26.04` is republished as the base rolls forward, and on the tag alone two

@@ -556,8 +556,8 @@ container:
   `current` to 0.163.0 after 317 s and kept both (757 MB). That growth is accepted and documented
   (staff README); if a release ever starts pruning, say so and drop the caveat from
   CONTAINER-DESIGN.md.
-- **The upgrade a student takes.** Seed a volume from an older release (logged in, one conversation), then
-  `--rebuild` to the new one WITHOUT `--logout`. *Expect:* `codex resume` lists the old
+- **The upgrade a student takes.** Seed a volume from an older release (logged in, one conversation),
+  then `--rebuild` to the new one WITHOUT `--logout`. *Expect:* `codex resume` lists the old
   conversation and nothing reports a migration error. Then the rollback story: does the old image
   still start against a volume the new one has touched? Record it either way.
 

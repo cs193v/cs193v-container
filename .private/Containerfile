@@ -16,11 +16,6 @@
 # A killed build also resumes at the failed step, which is finer-grained than layer-level pull
 # resume ever was.
 #
-# THAT PAYOFF DEPENDS ENTIRELY ON WHERE THE VERSION ARGs SIT -- see the note above each of
-# them. With all four in a block at the top, the identical bump cost 250 s and 726 MB and
-# re-ran 18 of 23 steps, because an in-scope ARG is part of every later step's cache key.
-# Ordering alone buys nothing. 10-static.sh asserts the placement.
-#
 # `####>` LINES ARE THE PROGRESS METER'S SIDE TEXT, not ordinary comments. Each one names the
 # instruction below it and every instruction after that until the next marker, so a student
 # watching `./cs193v --rebuild` reads "Installing Chromium..." beside the bar instead of nothing.
@@ -62,14 +57,11 @@ FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914
 
 # ─── Pinned inputs, and floating ones ──────────────────────────────────────────
 # Every student runs this build themselves, so an input that floats means TWO STUDENTS IN THE
-# SAME LAB SECTION CAN GET DIFFERENT SOFTWARE. So what each one does is a decision (#611):
+# SAME LAB SECTION CAN GET DIFFERENT SOFTWARE. So what each one does is a decision (#611), and the
+# staff README's "What floats and what is pinned" has the reasons:
 #
-#   PINNED    the base image, Playwright (its version picks the browser, and has to match a
-#             project's own) and the Vercel CLI. `00-release-gates.sh` §3 enforces the last two.
-#   FLOATING  Codex, Claude Code and cf, always the latest release. Claude Code and Codex's
-#             background server update themselves soon after a student first runs them, so a pin
-#             bought a stale first run and a second download, and would not hold a bad release back
-#             either. cf is new and moving: five releases in its first three weeks.
+#   PINNED    the base image, Playwright and the Vercel CLI. `00-release-gates.sh` enforces all three.
+#   FLOATING  Claude Code, Codex and cf, always the latest release.
 #   IN PART   Node, latest within a pinned major. gh, tldr and Ubuntu's own packages carry no
 #             version at all, as they never have.
 #
@@ -79,8 +71,9 @@ FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914
 # three that float have an ADD of upstream's own version file ahead of the install, because podman
 # keys an ADD on what it downloaded: the install re-runs when upstream moves and not otherwise. The
 # key includes the Last-Modified date the server sent, so the URL has to be one whose date does not
-# move by itself; see layer 6c. The price is that a build now needs npm's registry and Anthropic's
-# server even when all else is cached.
+# move by itself; see layer 6c. The RUN installs the version that file names and not `latest`, so its
+# version check compares against the same release even if another lands mid-build. The price is that
+# a build needs npm's registry and Anthropic's server even when all else is cached.
 #
 # EACH VERSION ARG IS DECLARED IMMEDIATELY BEFORE THE LAYER THAT USES IT, not in a block up
 # here, and that placement is load-bearing rather than tidiness. MEASURED when Claude Code had one
@@ -91,8 +84,8 @@ FROM ubuntu:26.04@sha256:678c6550cc43645e08669028bc177f50be4e7c5b8cca677067b1914
 # ARG fires before any of those layers do.
 #
 # Declared at the point of use, a bump invalidates only that layer onward, which is what the
-# ordering was designed to give. Moving one of these back up here silently costs a student
-# a full rebuild for a one-line version bump, and nothing would fail to warn you.
+# ordering was designed to give. Moving one back up here costs every student a full rebuild for a
+# one-line version bump; 10-static.sh asserts the placement.
 #
 # DEBIAN_FRONTEND is the exception that proves it: it stays global because every apt layer
 # needs it and its value never changes, so it never invalidates anything.
@@ -519,15 +512,13 @@ RUN set -eux; \
 # ─────────────────────────────────────────────────────────────────────────────
 # Layer 6c — the Cloudflare CLI, `cf`
 #
-# ITS OWN STEP RATHER THAN VERCEL'S (#609). In one RUN, a new version of either would reinstall both,
-# and cf moves: 1.0.0 shipped on 2026-12-08 and 1.4.0 on 2026-12-23. Below layer 6b so that a new cf
-# never re-runs apt, and above Codex so that a new Codex or Claude Code never re-runs this. The other
-# way round it does: a new cf re-runs both of them.
+# ITS OWN STEP RATHER THAN VERCEL'S (#609): in one RUN, a new version of either would reinstall both.
+# Below layer 6b so that a new cf never re-runs apt. Above Codex, so a new Codex or Claude Code never
+# re-runs this, and a new cf re-runs both.
 #
-# ALWAYS THE LATEST RELEASE (#611), through the ADD described at the top of this file. dist-tags and
-# not cf/latest, codex's form: for a package with no @scope npm serves that one from a CDN whose
-# Last-Modified is the time of its own last refresh, so the ADD would miss the cache every few minutes
-# and reinstall all three tools. 10-static.sh refuses it.
+# THE ADD READS dist-tags AND NOT cf/latest, codex's form (#611): for a package with no @scope, npm
+# serves that one from a CDN whose Last-Modified is the time of its own last refresh, so the ADD would
+# miss the cache every few minutes and reinstall all three tools. 10-static.sh refuses it.
 #
 # THAT IS cf's OWN VERSION, NOT WHAT cf PULLS IN. Its dependencies are ranges, and the big one is
 # workerd, Cloudflare's runtime: 155 MB of this layer's 231 (arm64). A project that installs cf brings
@@ -550,17 +541,11 @@ RUN set -eux; \
 # Layer 7 — OpenAI Codex
 #
 # BEFORE Claude Code, not after, and that ordering is a cache-cost decision rather than a
-# preference. A bump re-runs its own layer plus every layer below it, and these are the two
-# biggest layers in the file -- MEASURED with `podman history`, not estimated. At codex 0.148 on
-# x86_64: codex 312 MB, Claude Code 298 MB, and ~25 MB of config and tldr-cache layers after them.
-# At codex 0.163 on arm64: codex 385 MB (271 MB at 0.148 on the same machine), Claude Code 286 MB
-# (2.1.303).
-#
-# So the question is only which tool's release is the cheap one. With codex ABOVE Claude Code, a
-# new Claude Code re-runs ~310 MB and a new codex ~695 MB (arm64, codex 0.163, Claude Code
-# 2.1.303); the other way round they would cost ~695 MB and ~410 MB. This order wins as long as
-# Claude Code releases at least ~0.74x as often as codex, the ratio of their layers. Over the 90
-# days to 2026-12-29 npm had 64 stable Claude Codes and 30 codexes. 10-static.sh asserts the order.
+# preference. A new release re-runs its own layer plus every layer below it, so the tool that
+# releases more often per MB goes last. MEASURED with `podman history` on arm64, when Claude Code
+# still came from npm: codex 0.163 385 MB, Claude Code 2.1.303 286 MB. So this order wins as long as
+# Claude Code releases at least ~0.74x as often as codex, and over the 90 days to 2026-12-29 npm had
+# 64 stable Claude Codes and 30 codexes. 10-static.sh asserts the order.
 #
 # (Those are layer sizes. The figures at the top of this file are what a build downloads.)
 #
@@ -569,19 +554,16 @@ RUN set -eux; \
 # (`@openai/codex-linux-x64` or `-linux-arm64`, aliased to this exact version, so choosing the
 # wrapper's version chooses the binary's too). Two consequences elsewhere in this repo: /proc
 # reports the INTERPRETER for a `#!/usr/bin/env node` script, which is why files/tmux/tabname.bash
-# lists `codex`; and the vendored tree carries its own `rg` off the
-# student's PATH, so the "ripgrep is deliberately absent" decision in the staff README is
-# untouched. (It carried a `zsh` too, until 0.163 stopped bundling one.)
+# lists `codex`; and the vendored tree carries its own `rg` off the student's PATH, so the "ripgrep
+# is deliberately absent" decision in the staff README is untouched. (It carried a `zsh` too, until
+# 0.163 stopped bundling one.)
 #
-# INSTALLED AS THE STUDENT for the reason in layer 2: the wrapper detects npm (it sets CODEX_MANAGED_BY_NPM=1) and its update advice is
-# `npm install -g @openai/codex`, which writes whatever the STUDENT's prefix points at.
-# Installed as root it would land in nodesource's /usr prefix, invisible to `npm ls -g`, and an
-# update would put a SECOND copy in ~/.local that shadows this one on PATH -- the x86_64 package
-# is 309 MB at 0.148 and 430 MB at 0.163, per the npm registry. Issue #13.
-#
-# ALWAYS THE LATEST RELEASE (#611), through the ADD described at the top of this file. The install
-# names the version that file gave rather than asking npm for `latest` again, so the check below
-# compares against the same release even if another lands mid-build.
+# INSTALLED AS THE STUDENT for the reason in layer 2: the wrapper detects npm (it sets
+# CODEX_MANAGED_BY_NPM=1) and its update advice is `npm install -g @openai/codex`, which writes
+# whatever the STUDENT's prefix points at. Installed as root it would land in nodesource's /usr
+# prefix, invisible to `npm ls -g`, and an update would put a SECOND copy in ~/.local that shadows
+# this one on PATH -- the x86_64 package is 309 MB at 0.148 and 430 MB at 0.163, per the npm
+# registry. Issue #13.
 #
 # CODEX'S BACKGROUND SERVER FOLLOWS UPSTREAM ON ITS OWN. Since 0.157 the first interactive `codex`
 # copies this package into ~/.codex/packages/app-server-daemon -- the cs193v-codex volume, which
@@ -589,12 +571,12 @@ RUN set -eux; \
 # "Codex's background server" section has what it costs and why.
 #
 # THE VERSION CHECK RUNS AS THE STUDENT, unlike the vercel check in layer 6, which runs as root by
-# absolute path. Two reasons: it is what proves the binary is
-# reachable and executable from the account that will actually run it (issue #71 asks for
-# exactly that), and running it as root would leave a stray /root/.codex in the image. Running
-# it as the student leaves a stray ~/.codex/tmp/ instead -- symlinks into this image's own copy
-# of the binary, seeded into every student's volume on first mount -- which is why the RUN then
-# deletes ~/.codex outright. Layer 9 creates it again, empty, with the mode the volume needs.
+# absolute path. Two reasons: it is what proves the binary is reachable and executable from the
+# account that will actually run it (issue #71 asks for exactly that), and running it as root would
+# leave a stray /root/.codex in the image. Running it as the student leaves a stray ~/.codex/tmp/
+# instead -- symlinks into this image's own copy of the binary, seeded into every student's volume
+# on first mount -- which is why the RUN then deletes ~/.codex outright. Layer 9 creates it again,
+# empty, with the mode the volume needs.
 # 50-image.sh's img:codex-home-is-empty holds that line.
 #
 # THE ELF CHECK is layer 5's, for layer 5's reason. npm picks the platform package from `os`
@@ -652,7 +634,7 @@ RUN set -eux; \
     v="$(node -p 'require("/usr/local/share/cs193v/codex-release.json").version')"; \
     su student -s /bin/sh -c "npm install -g '@openai/codex@$v'"; \
     su student -s /bin/sh -c 'npm cache clean --force'; \
-    su student -s /bin/sh -c '/home/student/.local/bin/codex --version' | grep -qxF "codex-cli $v"; \
+    test "$(su student -s /bin/sh -c '/home/student/.local/bin/codex --version')" = "codex-cli $v"; \
     rm -rf /home/student/.codex; \
     CODEX_BIN="$(find /home/student/.local/lib/node_modules/@openai -type f -name codex -perm -u+x | head -1)"; \
     test -n "$CODEX_BIN"; \
@@ -679,8 +661,6 @@ RUN set -eux; \
 #
 # TO A FILE AND THEN RUN, not `curl | bash`: /bin/sh has no pipefail, so a failed download would be
 # an empty script that succeeds. The installer checks the binary against a published SHA-256.
-#
-# ALWAYS THE LATEST RELEASE, in cf's and codex's way: an ADD, then an install of the version it named.
 #
 # WHAT THE INSTALLER LEAVES IN THE HOME IS DELETED. ~/.claude is a volume's mount target, where a
 # file from the image is seeded once and never refreshed; ~/.claude.json is where the entrypoint
